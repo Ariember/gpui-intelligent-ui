@@ -20,7 +20,7 @@ mod runtime;
 #[cfg(feature = "native")]
 pub use native::{
     AnswerBlock, BlockEvent, HostEvent, ImageAsset, ImageRequest, IntelligentUi, Language, MapData,
-    MapRequest, Palette, Services, StreetNetwork, SubmissionId, SubmissionState, UiEvent,
+    MapRequest, Palette, Services, StreetNetwork, SubmissionId, SubmissionState, Switch, UiEvent,
     ViewOptions,
 };
 

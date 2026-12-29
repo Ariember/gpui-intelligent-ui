@@ -55,6 +55,38 @@ fn mount(info: &str, body: &str, saved: Option<State>, cx: &mut App)
 
 **完整宿主示例见 [examples/kettu.rs](examples/kettu.rs)**。示例保留订阅、按字段筛选快照、将外部动作转发给上层，并对未授权的数据工具返回明确错误。`cargo run --locked --example kettu` 可单独检查示例程序的装载。
 
+### 单独使用受控开关
+
+宿主可直接渲染 `Switch`，无需创建 OpenUI 运行时。每次渲染传入稳定的元素 ID、标签和当前值。点击或键盘激活时，`on_change` 收到期望的新值，由宿主决定何时回填。回填和重绘不会触发回调。禁用或未注册回调时，开关只读。
+
+~~~rust
+use gpui::{Context, IntoElement, Render, Window};
+use gpui_intelligent_ui::{Palette, Switch};
+
+struct Settings {
+    alerts: bool,
+    saving: bool,
+    palette: Palette,
+}
+
+impl Render for Settings {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        Switch::new("alerts", "桌面通知", self.alerts)
+            .description("任务完成时提醒我")
+            .disabled(self.saving)
+            .with_palette(self.palette)
+            .on_change(cx.listener(|this, next: &bool, _, cx| {
+                this.alerts = *next;
+                cx.notify();
+            }))
+    }
+}
+~~~
+
+省略 `with_palette` 时跟随 `gpui_component` 的明暗主题。OpenUI 的 `Switch($on, label, description?, rules?)` 也使用这个控件。
+
+### 挂载 OpenUI 程序
+
 也可以在任何已有 GPUI 视图中直接挂载小型程序。
 
 ~~~rust

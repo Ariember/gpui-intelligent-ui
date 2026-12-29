@@ -26,7 +26,8 @@ impl Frame<'_, '_> {
             C::Input | C::TextArea => self.editor(n, key, &binding),
             C::Slider => self.slider(n, key, &binding),
             C::Timer => self.timer(n, key, &binding),
-            C::Checkbox | C::Switch => self.checkbox(n, key, &binding),
+            C::Checkbox => self.checkbox(n, key, &binding),
+            C::Switch => self.switch(n, key, &binding),
             C::RadioGroup | C::SegmentedControl | C::Select | C::Tabs | C::CheckboxGroup => {
                 self.options(n, key, &binding)
             }
@@ -148,55 +149,42 @@ impl Frame<'_, '_> {
         }
     }
 
+    fn switch(&self, n: &Node, key: &str, binding: &str) -> AnyElement {
+        let binding = binding.to_owned();
+        let revision = self.ui.revision();
+        Switch::new(key.to_owned(), n.text(1), n.bool(0))
+            .description(n.string(2).to_owned())
+            .with_palette(self.p)
+            .disabled(self.locked())
+            .on_change(self.cx.listener(move |this, checked: &bool, _, cx| {
+                if this.revision() == revision {
+                    this.change(&binding, Value::Bool(*checked), cx);
+                }
+            }))
+            .into_any_element()
+    }
+
     fn checkbox(&self, n: &Node, key: &str, binding: &str) -> AnyElement {
         let p = self.p;
         let checked = n.bool(0);
-        let switch = n.kind == C::Switch;
-        let mark = if switch {
-            row()
-                .w(px(34.))
-                .h(px(20.))
-                .px(px(3.))
-                .rounded_full()
-                .flex_shrink_0()
-                .bg(if checked { p.info } else { p.faint })
-                .when(checked, |v| v.justify_end())
-                .child(div().rounded_full().size(px(14.)).bg(p.canvas))
-        } else {
-            row()
-                .size(px(18.))
-                .justify_center()
-                .flex_shrink_0()
-                .border_1()
-                .rounded(px(5.))
-                .border_color(if checked { p.ink } else { p.faint })
-                .when(checked, |v| v.bg(p.ink).child(icon("check", 14., p.canvas)))
-        };
+        let strike = checked && n.bool(2);
+        let mark = row()
+            .size(px(18.))
+            .justify_center()
+            .flex_shrink_0()
+            .border_1()
+            .rounded(px(5.))
+            .border_color(if checked { p.ink } else { p.faint })
+            .when(checked, |v| v.bg(p.ink).child(icon("check", 14., p.canvas)));
         let base = row()
             .gap(px(9.))
             .min_h(px(28.))
             .rounded_md()
             .child(mark)
             .child(
-                label(
-                    n.text(1),
-                    14.,
-                    if !switch && checked && n.bool(2) {
-                        p.muted
-                    } else {
-                        p.ink
-                    },
-                )
-                .when(!switch && checked && n.bool(2), |v| v.line_through()),
+                label(n.text(1), 14., if strike { p.muted } else { p.ink })
+                    .when(strike, |v| v.line_through()),
             );
-        let base = if switch && !n.string(2).is_empty() {
-            col()
-                .gap_1()
-                .child(base)
-                .child(label(n.text(2), 12., p.muted))
-        } else {
-            base
-        };
         let binding = binding.to_owned();
         self.clickable(base, key, n.string(1), move |this, _, cx| {
             let old = this

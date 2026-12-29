@@ -16,10 +16,12 @@ mod streets;
 pub use services::Services;
 pub use streets::StreetNetwork;
 mod svg;
+mod switch;
 mod table;
 mod theme;
 pub use block::{AnswerBlock, BlockEvent};
 pub use media::{ImageAsset, ImageRequest, MapData, MapRequest};
+pub use switch::Switch;
 pub use theme::Palette;
 
 use crate::{
@@ -353,18 +355,29 @@ fn label(text: impl Into<SharedString>, size: f32, color: Hsla) -> Div {
         .child(text.into())
 }
 
+fn active_palette(cx: &App) -> Palette {
+    if cx.theme().is_dark() {
+        Palette::dark()
+    } else {
+        Palette::light()
+    }
+}
+
+fn interactive(button: Stateful<Div>, accent: Hsla) -> Stateful<Div> {
+    button
+        .tab_index(0)
+        .cursor_pointer()
+        .hover(|s| s.opacity(0.82))
+        .active(|s| s.opacity(0.65))
+        .focus_visible(|s| s.border_color(accent).bg(accent.opacity(0.16)))
+}
+
 impl Render for IntelligentUi {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.pending_assets = false;
         self.query_events(cx);
         self.image_events(cx);
-        let p = self.options.palette.unwrap_or_else(|| {
-            if cx.theme().is_dark() {
-                Palette::dark()
-            } else {
-                Palette::light()
-            }
-        });
+        let p = self.options.palette.unwrap_or_else(|| active_palette(cx));
         let lang = self.options.language;
         let mut body = col()
             .id(("intelligent-ui", cx.entity_id()))
@@ -493,7 +506,6 @@ impl Frame<'_, '_> {
         title: &str,
         handler: impl Fn(&mut IntelligentUi, &mut Window, &mut Context<IntelligentUi>) + 'static,
     ) -> Stateful<Div> {
-        let p = self.p;
         let button = base
             .debug_selector(|| key.to_owned())
             .id(SharedString::from(key.to_owned()))
@@ -503,19 +515,13 @@ impl Frame<'_, '_> {
             return button.opacity(0.6);
         }
         let revision = self.ui.revision();
-        button
-            .tab_index(0)
-            .cursor_pointer()
-            .hover(|s| s.opacity(0.82))
-            .active(|s| s.opacity(0.65))
-            .focus_visible(|s| s.border_color(p.info).bg(p.info.opacity(0.16)))
-            .on_click(self.cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                if this.locked() || this.revision() != revision {
-                    return;
-                }
-                handler(this, window, cx);
-            }))
+        interactive(button, self.p.info).on_click(self.cx.listener(move |this, _, window, cx| {
+            cx.stop_propagation();
+            if this.locked() || this.revision() != revision {
+                return;
+            }
+            handler(this, window, cx);
+        }))
     }
 
     fn node(&mut self, n: &Node, key: &str) -> AnyElement {

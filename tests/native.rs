@@ -93,6 +93,89 @@ impl Scene {
 }
 
 #[test]
+fn standalone_switch_only_requests_changes_from_enabled_clicks() {
+    use gpui::{Context, IntoElement, Render, Window};
+    use gpui_intelligent_ui::Switch;
+
+    #[derive(Default)]
+    struct Settings {
+        checked: bool,
+        disabled: bool,
+        requests: Vec<bool>,
+    }
+
+    impl Render for Settings {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            Switch::new("alerts", "Alerts", self.checked)
+                .description("Show notifications")
+                .disabled(self.disabled)
+                .with_palette(Palette::dark())
+                .on_change(cx.listener(|this, next: &bool, _, _| this.requests.push(*next)))
+        }
+    }
+
+    let mut app = TestAppContext::single();
+    let (view, cx) = app.add_window_view(|_, _| Settings::default());
+    let render = |cx: &mut VisualTestContext, checked, disabled| {
+        view.update(cx, |settings, cx| {
+            settings.checked = checked;
+            settings.disabled = disabled;
+            cx.notify();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+        cx.debug_bounds("alerts").unwrap().center()
+    };
+    let requests = |cx: &mut VisualTestContext| cx.update(|_, cx| view.read(cx).requests.clone());
+
+    let target = render(cx, false, false);
+    assert!(requests(cx).is_empty());
+    cx.simulate_click(target, Modifiers::default());
+    cx.simulate_click(target, Modifiers::default());
+    assert_eq!(requests(cx), [true, true]);
+
+    let target = render(cx, true, true);
+    cx.simulate_click(target, Modifiers::default());
+    assert_eq!(requests(cx), [true, true]);
+
+    let target = render(cx, true, false);
+    assert_eq!(requests(cx), [true, true]);
+    cx.simulate_click(target, Modifiers::default());
+    assert_eq!(requests(cx), [true, true, false]);
+}
+
+#[test]
+fn openui_switch_respects_disabled_scopes_and_silent_patches() {
+    let mut scene = Scene::new(
+        r#"root=Disabled($locked,[Switch($alerts,"Alerts","When a task finishes")])
+$locked=true
+$alerts=false"#,
+        360.,
+    );
+    scene.click("root.0");
+    assert_eq!(scene.state("alerts"), false);
+    scene.patch(json!({"locked":false, "alerts":true}));
+    assert!(scene.events.borrow().is_empty());
+
+    scene.click("root.0");
+    assert_eq!(scene.state("alerts"), false);
+    assert!(matches!(
+        scene.events.borrow().as_slice(),
+        [UiEvent::Changed]
+    ));
+    scene.cx.simulate_keystrokes("space");
+    scene.cx.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse("space").unwrap(),
+    });
+    scene.draw();
+    assert_eq!(scene.state("alerts"), true);
+    assert!(matches!(
+        scene.events.borrow().as_slice(),
+        [UiEvent::Changed, UiEvent::Changed]
+    ));
+}
+
+#[test]
 fn streaming_block_preserves_the_entity_and_finishes_strictly() {
     use gpui_intelligent_ui::{AnswerBlock, State};
     let app = TestAppContext::single();
