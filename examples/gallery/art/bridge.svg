@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 240" width="540" height="360">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#f5b58e"/><stop offset="1" stop-color="#ffedc6"/>
+    </linearGradient>
+    <g id="tower" fill="#b74330">
+      <path d="M-21 0h14v177h-16zm28 0h14l2 177H7z"/>
+      <path d="M-10 8h20v5h-20zm0 18h20v6h-20zm0 22h20v7h-20zm0 24h20v8h-20zm0 24h20v9h-20zm0 32h20v10h-20z"/>
+      <path fill="#e76a43" d="M-20 0h5v177h-8zm28 0h5l1 177H7z"/>
+      <path fill="#824137" d="M-26 165h21v16h-21zm31 0h22v16H5z"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h360v170H0z"/>
+  <circle fill="#fff0c9" cx="244" cy="81" r="39"/>
+  <path fill="#c8a99b" d="M0 122q44-35 86-17t95 3q32-15 64 2t115-3v65H0z"/>
+  <path fill="#738f91" d="M0 85q51 9 79 26t89 16q34 16 74 1t118-36v67H0z"/>
+  <path fill="#3e818a" d="M0 137h360v103H0z"/>
+  <path stroke="#99c3b9" stroke-width="2" d="M6 151h67m13 40h72m12-25h45m-22 25h89m-64 34h64m18-32h51M79 218h29m-76-8h32m189-50h44"/>
+  <path stroke="#ffe0a3" stroke-width="2" d="M213 144h54m-37 4h32m-43 7h22m3 4h10m-37 13h51m-35 7h23m-27 19h13"/>
+  <use href="#tower" transform="translate(293 78) scale(.44 .48)"/>
+  <g fill="none" stroke="#b74330">
+    <path stroke-width="2.7" d="M-5 106Q40 103 89 22Q193 166 285 79Q324 117 370 107M120 22Q207 157 300 79"/>
+    <path stroke-width="1.4" d="M10 103v44m15-50v50m15-56v54m15-66v65m15-81v79m15-112v110m47-71v69m16-52v52m16-41v39m16-31v31m16-27v25m16-25v24m16-26v25m16-28v27m16-35v34m16-43v42m37-36v35m14-22v20m14-18v17"/>
+  </g>
+  <path fill="#733b37" d="M0 144l360-28v7L0 162z"/>
+  <path fill="#df5837" d="M0 142l360-27v4L0 151z"/>
+  <use href="#tower" transform="translate(105 19)"/>
+  <path fill="#214c51" d="M0 161q32 0 59 32l51 11 43 36H0zm360 24-31 14-26 35-20 6h77z"/>
+  <path fill="#fbe9c7" d="M184 172v18h-12zm3 6 7 12h-7zM270 162v13h-9z"/>
+  <path stroke="#244451" fill="none" stroke-width="1.8" stroke-linecap="round" d="M184 41q6-2 9 3 4-7 11-6m-30 13q5-3 8 1 3-5 8-5"/>
+</svg>

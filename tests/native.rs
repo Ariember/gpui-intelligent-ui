@@ -1,0 +1,648 @@
+#![cfg(all(feature = "visual-tests", debug_assertions))]
+
+use gpui::{
+    AppContext, Bounds, Entity, KeyUpEvent, Keystroke, Modifiers, Pixels, TestAppContext,
+    VisualTestContext, point, px, size,
+};
+use gpui_component::Root;
+use gpui_intelligent_ui::{Effect, Error, IntelligentUi, Language, QueryStatus, UiEvent, Value};
+use serde_json::json;
+use std::{cell::RefCell, rc::Rc};
+
+struct Scene {
+    cx: VisualTestContext,
+    ui: Entity<IntelligentUi>,
+    events: Rc<RefCell<Vec<UiEvent>>>,
+}
+
+impl Scene {
+    fn new(src: &str, width: f32) -> Self {
+        Self::with_images(src, width, false)
+    }
+
+    fn with_images(src: &str, width: f32, enabled: bool) -> Self {
+        Self::configured(src, width, |ui| {
+            ui.with_image_requests(enabled).with_map_requests(enabled)
+        })
+    }
+
+    fn configured(
+        src: &str,
+        width: f32,
+        configure: impl FnOnce(IntelligentUi) -> IntelligentUi,
+    ) -> Self {
+        let mut app = TestAppContext::single();
+        app.update(gpui_component::init);
+        let events = Rc::new(RefCell::new(vec![]));
+        let handle = app.open_window(size(px(width), px(1100.)), |window, cx| {
+            let view = cx.new(|_| {
+                configure(IntelligentUi::parse(src).unwrap())
+                    .with_motion(false)
+                    .with_language(Language::Chinese)
+            });
+            let sink = events.clone();
+            cx.subscribe(&view, move |_, _, e: &UiEvent, _| {
+                sink.borrow_mut().push(e.clone())
+            })
+            .detach();
+            Root::new(view, window, cx)
+        });
+        let ui = app.read(|cx| {
+            handle
+                .read(cx)
+                .unwrap()
+                .view()
+                .clone()
+                .downcast::<IntelligentUi>()
+                .unwrap()
+        });
+        let cx = VisualTestContext::from_window(handle.into(), &app);
+        let mut scene = Self { cx, ui, events };
+        scene.draw();
+        scene
+    }
+
+    fn draw(&mut self) {
+        self.cx.update(|window, cx| window.draw(cx).clear(cx));
+        self.cx.run_until_parked();
+    }
+
+    fn bounds(&mut self, key: &'static str) -> Bounds<Pixels> {
+        self.cx
+            .debug_bounds(key)
+            .unwrap_or_else(|| panic!("no target for {key}"))
+    }
+
+    fn click(&mut self, key: &'static str) {
+        let target = self.bounds(key).center();
+        self.cx.simulate_click(target, Modifiers::default());
+        self.draw();
+    }
+
+    fn state(&mut self, name: &str) -> Value {
+        self.cx.update(|_, cx| {
+            self.ui
+                .read(cx)
+                .runtime()
+                .state()
+                .get(name)
+                .cloned()
+                .unwrap_or_default()
+        })
+    }
+}
+
+#[test]
+fn streaming_block_preserves_the_entity_and_finishes_strictly() {
+    use gpui_intelligent_ui::{AnswerBlock, State};
+    let app = TestAppContext::single();
+    app.update(|cx| {
+        let mut saved = State::new();
+        saved.insert("n".into(), json!(4));
+        let block = AnswerBlock::streaming("openui", Some(saved), Language::Chinese, cx).unwrap();
+        block.update(cx, |block, cx| {
+            assert!(!block.push("root=Col([a,b", cx).unwrap());
+            assert!(block.view().is_none());
+            assert!(block.push("])\na=Text(\"人数\"+$n)\n$n=2\n", cx).unwrap());
+            let old = block.view().unwrap().clone();
+            assert!(old.read(cx).document().partial);
+            assert_eq!(old.read(cx).runtime().state()["n"], 4);
+            old.update(cx, |view, cx| view.set("n", json!(9), cx).unwrap());
+            block.push("b=Button(\"+\",@Set($n,$n+1))", cx).unwrap();
+            block.finish(cx).unwrap();
+            assert_eq!(block.view().unwrap().entity_id(), old.entity_id());
+            assert!(!old.read(cx).document().partial);
+            assert_eq!(old.read(cx).runtime().state()["n"], 9);
+            assert!(block.push("more", cx).is_err());
+        });
+        let bad = AnswerBlock::streaming("oui", None, Language::Chinese, cx).unwrap();
+        bad.update(cx, |b, cx| {
+            b.push("root=Text(1)\nx=Bad(", cx).unwrap();
+            assert!(matches!(b.finish(cx), Err(Error::Syntax { line: 2, .. })));
+            assert!(b.view().is_none() && b.error().is_some());
+        });
+    });
+}
+
+#[test]
+fn managed_queries_refresh_stop_on_removal_and_retry_only_on_request() {
+    use gpui_intelligent_ui::Services;
+    use std::{
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
+        time::Duration,
+    };
+    let count = Arc::new(AtomicUsize::new(0));
+    let calls = count.clone();
+    let tools = Services::default()
+        .query("data", move |args| {
+            let n = calls.fetch_add(1, Ordering::SeqCst);
+            async move {
+                assert_eq!(args["kind"], "today");
+                if n == 0 {
+                    Err("Try later".to_string())
+                } else {
+                    Ok(json!(n))
+                }
+            }
+        })
+        .unwrap();
+    let mut scene = Scene::configured(
+        r#"root=Col([Checkbox($show,"Show"),$show ? Text(q) : Text("None")])
+$show=true
+q=Query("data",{kind:"today"},0,2)"#,
+        420.,
+        |ui| ui.with_services(tools),
+    );
+    scene.draw();
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    assert!(scene.events.borrow().is_empty());
+    scene
+        .cx
+        .background_executor
+        .advance_clock(Duration::from_secs(3));
+    scene.draw();
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    scene.click("query-retry-0");
+    scene.draw();
+    assert_eq!(
+        scene
+            .cx
+            .update(|_, cx| scene.ui.read(cx).runtime().value("q").unwrap()),
+        1
+    );
+    scene
+        .cx
+        .background_executor
+        .advance_clock(Duration::from_secs(2));
+    scene.draw();
+    assert_eq!(count.load(Ordering::SeqCst), 3);
+    scene.click("root.0");
+    scene
+        .cx
+        .background_executor
+        .advance_clock(Duration::from_secs(4));
+    scene.draw();
+    assert_eq!(count.load(Ordering::SeqCst), 3);
+    scene.click("root.0");
+    scene.draw();
+    assert_eq!(count.load(Ordering::SeqCst), 4);
+}
+
+#[test]
+fn click_changes_bound_state_and_emits_only_after_a_gesture() {
+    let mut scene = Scene::new(
+        r#"root=Col([Checkbox($checked,"Ready"), Button("Copy",@CopyToClipboard($checked ? "yes":"no")),Button("Send")])
+$checked=false"#,
+        420.,
+    );
+    assert!(scene.events.borrow().is_empty());
+    scene.click("root.0");
+    assert_eq!(scene.state("checked"), true);
+    scene.click("root.1");
+    scene.click("root.2");
+    let events = scene.events.borrow();
+    assert!(matches!(&events[0], UiEvent::Changed));
+    assert!(matches!(&events[1],UiEvent::Effect(Effect::CopyToClipboard{text}) if text=="yes"));
+    assert!(
+        matches!(&events[2],UiEvent::Effect(Effect::ToAssistant{message,..}) if message=="Send")
+    );
+}
+
+#[test]
+fn grid_adapts_to_the_container_and_options_update() {
+    let mut scene = Scene::new(
+        r#"root=Col([Grid([Button("A"),Button("B")],2,200,3),SegmentedControl($mode,["A","B"]),Select($option,["C","D"])])
+$mode="A"
+$option="C""#,
+        340.,
+    );
+    scene.draw();
+    let a = scene.bounds("root.0.0");
+    let b = scene.bounds("root.0.1");
+    assert!(
+        b.top() >= a.bottom(),
+        "narrow grid should wrap: {a:?}, {b:?}"
+    );
+    scene.click("root.1.1");
+    assert_eq!(scene.state("mode"), "B");
+    scene.click("root.2");
+    scene.click("root.2.1");
+    assert_eq!(scene.state("option"), "D");
+    scene.cx.simulate_resize(size(px(800.), px(800.)));
+    scene.draw();
+    scene.draw();
+    assert_eq!(
+        scene.bounds("root.0.0").top(),
+        scene.bounds("root.0.1").top()
+    );
+}
+
+#[test]
+fn native_editors_sync_on_reset_and_repeated_input() {
+    let mut scene = Scene::new(
+        r#"root=Col([Input($title),TextArea($notes),Button("Clear",@Reset($title,$notes))])
+$title=""
+$notes="""#,
+        480.,
+    );
+    scene.click("root.0");
+    scene.cx.simulate_input("杭州");
+    scene.draw();
+    scene.cx.simulate_input("骑行");
+    scene.draw();
+    assert_eq!(scene.state("title"), "杭州骑行");
+    scene.click("root.1");
+    scene.cx.simulate_input("路线");
+    scene.draw();
+    assert_eq!(scene.state("notes"), "路线");
+    scene.click("root.2");
+    assert_eq!(scene.state("title"), "");
+    assert_eq!(scene.state("notes"), "");
+    scene.click("root.0");
+    scene.cx.simulate_input("OK");
+    scene.draw();
+    assert_eq!(scene.state("title"), "OK");
+}
+
+#[test]
+fn incomplete_number_cannot_submit_a_stale_or_empty_optional_value() {
+    let mut scene = Scene::new(
+        r#"root=Form([Input($price,null,"number"),Button("Send"),Button("Reset",@Reset($price))])
+$price=null"#,
+        460.,
+    );
+    scene.click("root.0");
+    scene.cx.simulate_input("7");
+    scene.draw();
+    assert_eq!(scene.state("price"), 7);
+    scene.cx.simulate_input("-");
+    scene.draw();
+    assert_eq!(scene.state("price"), Value::Null);
+    scene.click("root.1");
+    assert!(
+        !scene
+            .events
+            .borrow()
+            .iter()
+            .any(|e| matches!(e, UiEvent::Effect(_)))
+    );
+    assert!(scene.events.borrow().iter().any(|e| matches!(e,
+        UiEvent::Error(Error::Validation(v)) if v["price"] == "Enter a number"
+    )));
+    // The reset must discard the draft even though both model values are null.
+    scene.click("root.2");
+    scene.click("root.0");
+    scene.cx.simulate_input("-3.5");
+    scene.draw();
+    assert_eq!(scene.state("price"), json!(-3.5));
+    scene.click("root.1");
+    assert!(matches!(scene.events.borrow().last(), Some(UiEvent::Effect(
+        Effect::ToAssistant { form, .. })) if form["price"] == json!(-3.5)));
+}
+
+#[test]
+fn countdown_pauses_resets_and_stops_when_hidden() {
+    let mut scene = Scene::new(
+        r#"root=Col([$show ? Timer($left,"Timer") : null, Checkbox($show,"Show")])
+$left=3
+$show=true"#,
+        430.,
+    );
+    let advance = |scene: &mut Scene, seconds| {
+        scene
+            .cx
+            .background_executor
+            .advance_clock(std::time::Duration::from_secs(seconds));
+        scene.cx.run_until_parked();
+        scene.draw();
+    };
+    scene.click("root.0");
+    advance(&mut scene, 1);
+    assert_eq!(scene.state("left"), 2);
+    scene.click("root.0");
+    advance(&mut scene, 2);
+    assert_eq!(scene.state("left"), 2);
+    scene.click("root.0.reset");
+    assert_eq!(scene.state("left"), 3);
+    scene.click("root.0");
+    scene.click("root.1");
+    advance(&mut scene, 4);
+    assert_eq!(scene.state("left"), 3);
+    scene.click("root.1");
+    scene.click("root.0");
+    advance(&mut scene, 5);
+    assert_eq!(scene.state("left"), 0);
+}
+
+#[test]
+fn query_events_are_deduplicated_and_results_invalidate_the_frame() {
+    let mut scene = Scene::new(
+        r#"root=Col([Text(data.name),Text(data.name),Checkbox($active,"Active")])
+data=Query("catalog",{active:$active},{name:"..."})
+$active=true"#,
+        400.,
+    );
+    scene.draw();
+    let events = scene.events.borrow().clone();
+    let [UiEvent::Query(first)] = events.as_slice() else {
+        panic!("expected one request")
+    };
+    scene.cx.update(|_, cx| {
+        scene.ui.update(cx, |ui, cx| {
+            ui.resolve(first, Ok(json!({"name":"Kettu"})), cx).unwrap();
+            assert_eq!(ui.document().root.nodes(0).next().unwrap().text(0), "Kettu");
+            assert_eq!(ui.document().queries[0].1, QueryStatus::Ready);
+        })
+    });
+    scene.draw();
+    assert_eq!(scene.events.borrow().len(), 1);
+    scene.click("root.2");
+    assert!(
+        matches!(scene.events.borrow().last(), Some(UiEvent::Query(new)) if new.args["active"] == false)
+    );
+    scene.cx.update(|_, cx| {
+        scene.ui.update(cx, |ui, cx| {
+            assert_eq!(ui.resolve(first, Ok(json!({})), cx), Err(Error::StaleQuery));
+        })
+    });
+}
+
+#[test]
+fn slider_and_date_picker_use_real_hit_targets() {
+    let mut scene = Scene::new(
+        r#"root=Col([Slider($price,0,100,5,"Price"),DatePicker($date,"Date","2027-02-02","2027-02-28")])
+$price=0
+$date="2027-02-08""#,
+        480.,
+    );
+    let bounds = scene.bounds("root.0");
+    let pos = point(bounds.left() + bounds.size.width * 0.75, bounds.center().y);
+    scene.cx.simulate_click(pos, Modifiers::default());
+    scene.draw();
+    assert_eq!(scene.state("price"), json!(75));
+    scene.click("root.1");
+    assert!(scene.cx.debug_bounds("root.1.1").is_none());
+    scene.click("root.1.15");
+    assert_eq!(scene.state("date"), "2027-02-15");
+}
+
+#[test]
+fn floating_controls_do_not_shift_messages_and_dismiss_cleanly() {
+    let mut scene = Scene::new(
+        r#"root=Col([Select($s,["First","Second","Third"],"Pick"),Popover("More",[Text("Details"),Button("Add",@Set($count,$count+1))]),Button("Other",@Set($count,4))])
+$s="First"
+$count=0"#,
+        372.,
+    );
+    let original = scene.bounds("root.2");
+    scene.click("root.0");
+    assert!(scene.cx.debug_bounds("root.0.panel").is_some());
+    assert_eq!(scene.bounds("root.2"), original);
+    scene.cx.simulate_keystrokes("down");
+    scene.draw();
+    assert_eq!(scene.state("s"), "Second");
+    scene.cx.simulate_keystrokes("escape");
+    scene.draw();
+    assert!(scene.cx.debug_bounds("root.0.panel").is_none());
+    scene.click("root.1.trigger-btn");
+    scene.draw();
+    assert_eq!(scene.bounds("root.2"), original);
+    scene.click("root.1.details.1");
+    assert_eq!(scene.state("count"), 1);
+    scene.click("root.0");
+    assert!(scene.cx.debug_bounds("root.1.panel").is_none());
+    scene.click("root.0.2");
+    assert_eq!(scene.state("s"), "Third");
+    assert!(scene.cx.debug_bounds("root.0.panel").is_none());
+}
+
+#[test]
+fn empty_calendar_opens_in_an_available_month() {
+    let mut scene = Scene::new(
+        r#"root=DatePicker($date,"Date","2084-02-20","2084-02-29")"#,
+        320.,
+    );
+    scene.click("root");
+    assert!(scene.cx.debug_bounds("root.19").is_none());
+    assert!(scene.cx.debug_bounds("root.chevron-left").is_none());
+    assert!(scene.cx.debug_bounds("root.chevron-right").is_none());
+    scene.click("root.29");
+    assert_eq!(scene.state("date"), "2084-02-29");
+}
+
+#[test]
+fn map_pan_zoom_fit_and_expanded_view_preserve_selected_place() {
+    use gpui::MouseButton;
+    let mut scene = Scene::new(
+        r#"root=Map([MapMarker("A",10,119),MapMarker("B",10,120),MapMarker("C",10,121)],true,$stop)
+$stop="B""#,
+        500.,
+    );
+    scene.draw();
+    let a = scene.bounds("root.pin.1").center();
+    let b = scene.bounds("root.pin.2").center();
+    let pos = point(b.x, b.y + px(44.));
+    let end = point(pos.x + px(47.), pos.y - px(20.));
+    scene
+        .cx
+        .simulate_mouse_down(pos, MouseButton::Left, Modifiers::default());
+    scene
+        .cx
+        .simulate_mouse_move(end, MouseButton::Left, Modifiers::default());
+    scene
+        .cx
+        .simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
+    scene.draw();
+    let moved = scene.bounds("root.pin.2").center();
+    assert!((moved.x - b.x - px(47.)).abs() < px(1.) && (moved.y - b.y + px(20.)).abs() < px(1.));
+    scene.click("root.fit");
+    assert_eq!(scene.bounds("root.pin.1").center(), a);
+    scene.click("root.in");
+    assert!(scene.bounds("root.pin.1").center().x < a.x);
+    scene.click("root.out");
+    assert_eq!(scene.bounds("root.pin.1").center(), a);
+    let small = scene.bounds("root.canvas");
+    scene.click("root.expand");
+    scene.draw();
+    assert!(scene.bounds("root.canvas").size.height > small.size.height);
+    scene.click("root.place.3");
+    assert_eq!(scene.state("stop"), "C");
+    scene.cx.simulate_keystrokes("escape");
+    scene.draw();
+    assert_eq!(scene.bounds("root.canvas").size.height, small.size.height);
+    assert_eq!(scene.state("stop"), "C");
+}
+
+#[test]
+fn keyboard_activation_and_map_selection() {
+    let mut scene = Scene::new(
+        r#"root=Col([Button("Add",@Set($n,$n+1)),Map([MapMarker("A",30,120),MapMarker("B",31,121)],true,$stop)])
+$n=0
+$stop="A""#,
+        400.,
+    );
+    scene.click("root.0");
+    assert_eq!(scene.state("n"), 1);
+    scene.cx.simulate_keystrokes("enter");
+    scene.cx.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse("enter").unwrap(),
+    });
+    scene.draw();
+    assert_eq!(scene.state("n"), 2);
+    scene.click("root.1.pin.2");
+    assert_eq!(scene.state("stop"), "B");
+}
+
+#[test]
+fn every_upstream_view_draws_in_a_narrow_host() {
+    let samples: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(include_str!("fixtures/upstream.json")).unwrap();
+    for (name, code) in samples {
+        let mut scene = Scene::new(&code, 390.);
+        scene.draw();
+        assert!(
+            !scene
+                .events
+                .borrow()
+                .iter()
+                .any(|e| matches!(e, UiEvent::Error(_))),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn carousel_navigation_and_table_paging_keep_action_targets() {
+    let mut carousel = Scene::new(
+        r#"root=Carousel([Button("A"),Button("B"),Button("C")],240,2)"#,
+        280.,
+    );
+    carousel.draw();
+    assert!(carousel.cx.debug_bounds("root.prev").is_none());
+    carousel.click("root.next");
+    assert!(carousel.cx.debug_bounds("root.prev").is_some());
+    carousel.click("root.prev");
+    assert!(carousel.cx.debug_bounds("root.prev").is_none());
+    carousel.click("root.0");
+    assert!(
+        matches!(carousel.events.borrow().last(),Some(UiEvent::Effect(
+        Effect::ToAssistant{message,..})) if message=="A")
+    );
+
+    let mut table = Scene::new(
+        r#"root=Table(["Index","Pick"],@Each(@Range(0,22),"i",[i,Button("Pick",@Set($chosen,i),null,null,"sm")]))"#,
+        475.,
+    );
+    table.click("root.chevron-right");
+    table.click("root.r20.c1");
+    assert_eq!(table.state("chosen"), 20);
+    table.click("root.chevron-left");
+    table.click("root.r0.c1");
+    assert_eq!(table.state("chosen"), 0);
+}
+
+#[test]
+fn map_fits_host_routes_and_expires_requests_after_filtering() {
+    use gpui_intelligent_ui::MapData;
+    use std::sync::Arc;
+
+    let src = r#"root=Map([MapMarker("A",10,1,"Food"),MapMarker("B",10,2,"Park")],true,$stop)"#;
+    let local = Scene::new(src, 470.);
+    assert!(local.events.borrow().is_empty());
+    let mut scene = Scene::with_images(src, 470., true);
+    scene.draw();
+    let before = scene.bounds("root.pin.1").center().y;
+    let events = scene.events.borrow().clone();
+    let [UiEvent::Map(request)] = events.as_slice() else {
+        panic!("expected a single map request");
+    };
+    assert_eq!(request.locations, vec![[1., 10.], [2., 10.]]);
+    assert!(request.route);
+    let layer = Arc::new(MapData {
+        route: vec![[1., 10.], [1.5, 10.5], [2., 10.]],
+        ..MapData::default()
+    });
+    scene.cx.update(|_, cx| {
+        scene.ui.update(cx, |ui, cx| {
+            ui.resolve_map(request, Ok(layer.clone()), cx).unwrap();
+        })
+    });
+    scene.draw();
+    assert!(scene.bounds("root.pin.1").center().y > before);
+    scene.click("root.filter.1");
+    assert!(scene.cx.debug_bounds("root.pin.2").is_none());
+    assert!(matches!(scene.events.borrow().last(),
+        Some(UiEvent::Map(request)) if !request.route && request.locations == vec![[1.,10.]]));
+    scene.cx.update(|_, cx| {
+        scene.ui.update(cx, |ui, cx| {
+            assert_eq!(
+                ui.resolve_map(request, Ok(layer), cx),
+                Err(Error::Invalid("map request expired"))
+            );
+        })
+    });
+}
+
+#[test]
+fn chart_toggles_series_without_hiding_the_last_quantity() {
+    let mut scene = Scene::new(
+        r#"root=Chart("bar",[{x:"A",price:"¥2,360",stock:8},{x:"B",price:"¥1,200",stock:6}])"#,
+        420.,
+    );
+    scene.bounds("root.shown.0");
+    scene.bounds("root.shown.1");
+    scene.click("root.series.0");
+    assert!(scene.cx.debug_bounds("root.shown.0").is_none());
+    scene.click("root.series.1");
+    scene.bounds("root.shown.1");
+    scene.click("root.series.0");
+    scene.bounds("root.shown.0");
+    scene.click("root.series.1");
+    assert!(scene.cx.debug_bounds("root.shown.1").is_none());
+}
+
+#[test]
+fn media_is_opt_in_bounded_and_scoped_to_active_content() {
+    let program = r#"root=Col([Checkbox($show,"Show"),$show ? Image("https://example.org/1.jpg","A") : null,SearchImage("Lake"),SearchImage("Lake"),Image("file:///not-a-photo"),HtmlView("<p>Static</p>")])
+$show=true"#;
+    let disabled = Scene::new(program, 460.);
+    assert!(disabled.events.borrow().is_empty());
+    let mut scene = Scene::with_images(program, 460., true);
+    let requests = scene.events.borrow().clone();
+    let [UiEvent::Image(url), UiEvent::Image(search)] = requests.as_slice() else {
+        panic!("two unique requests expected")
+    };
+    scene.cx.update(|_, cx| {
+        scene.ui.update(cx, |ui, cx| {
+            ui.resolve_image(search, Err("Not available".into()), cx)
+                .unwrap();
+        })
+    });
+    scene.draw();
+    assert_eq!(scene.events.borrow().len(), 2);
+    scene.click("root.0");
+    scene.cx.update(|_, cx| {
+        scene.ui.update(cx, |ui, cx| {
+            assert_eq!(
+                ui.resolve_image(url, Err("Offline".into()), cx),
+                Err(Error::Invalid("image request expired"))
+            );
+        })
+    });
+    let many = Scene::with_images(
+        r#"root=Col(@Each(@Range(0,50),"i",SearchImage("City " + i)))"#,
+        420.,
+        true,
+    );
+    assert_eq!(
+        many.events
+            .borrow()
+            .iter()
+            .filter(|e| matches!(e, UiEvent::Image(_)))
+            .count(),
+        32
+    );
+}

@@ -1,0 +1,10 @@
+root = Col([Title("安排一次线下工作坊","xl"),Text("先试试填写和校验。此示例只在本地展示提交事件。","sm","muted"),Divider(),form],4)
+$name = ""
+$email = ""
+$size = 6
+$topic = "设计评审"
+$date = "2027-01-15"
+$format = "互动"
+$notes = ""
+$ok = false
+form = Form([Grid([Input($name,"姓名","text","如何称呼你",{required:true,maxLength:50}),Input($email,"联系邮箱","text","name@example.com",{required:true,email:true})],2,230,4),Grid([Select($topic,["设计评审","产品规划","技术分享"],"主题"),DatePicker($date,"日期","2026-01-01","2030-12-31",{required:true})],2,220,4),Slider($size,2,24,1,"人数"," 人"),RadioGroup($format,[{label:"互动练习",value:"互动",description:"分组完成任务"},{label:"专题讲座",value:"讲座",description:"演示后集中答疑"}],"形式","cards"),TextArea($notes,"备注","设备、座位或其他需求",3,{maxLength:300}),Checkbox($ok,"已核对活动信息",false,{required:true}),Row([Button("预览提交",@ToAssistant("请帮我安排工作坊",{topic:$topic,date:$date}),"solid",null,null,"send"),Button("还原",@Reset($name,$email,$size,$topic,$date,$format,$notes,$ok),"outline")])])

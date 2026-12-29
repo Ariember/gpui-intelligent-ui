@@ -1,0 +1,16 @@
+root = Col([intro,controls,summary,chart,detail,explain,footer], 5)
+$initial = 25000
+$monthly = 1500
+$years = 12
+$rate = 4
+$type = "面积"
+intro = Col([Title("复利计算器", "xl"), Text("调整投入和期限，比较累计本金和期末金额的变化。", "md", "muted")], 1)
+controls = Grid([Slider($initial,0,200000,1000,"起始本金","¥"),Slider($monthly,0,10000,100,"每月存入","¥"),Slider($years,1,30,1,"期限"," 年"),Slider($rate,0,12,0.25,"假设年利率","%")],2,235,5)
+rate = $rate / 1200
+data = @Each(@Range(0,$years+1),"i",{year:i+" 年",principal:$initial+$monthly*i*12,total:@Round(rate == 0 ? $initial+$monthly*i*12 : $initial*@Pow(1+rate,i*12)+$monthly*(@Pow(1+rate,i*12)-1)/rate,2)})
+last = @Last(data)
+summary = Card([Grid([Col([Caption("期末金额"),Title("¥" + @Format(last.total,"number",0),"xl")],1),Col([Caption("累计本金"),Title("¥" + @Format(last.principal,"number",0),"xl")],1),Col([Caption("利息合计"),Title("¥" + @Format(last.total-last.principal,"number",0),"xl","success")],1)],3,165,4)],"soft")
+chart = Col([Row([Title("逐年变化","md"),Spacer(),SegmentedControl($type,["面积","柱状","折线"])],2,null,null,true),Chart($type=="面积"?"area":$type=="柱状"?"bar":"line",@Each(data,"r",{year:r.year,"期末金额":r.total,"本金":r.principal}),"year",["期末金额","本金"],null,false,245)],3)
+detail = Table(["时间","累计本金","预估金额","利息"], @Each(@Take(data,-4),"r",[r.year,@Format(r.principal,"currency",0,"CNY"),@Format(r.total,"currency",0,"CNY"),Badge("+"+@Format(r.total-r.principal,"number",0),"success")]))
+explain = Popover("查看计算公式", [Math(rate == 0 ? "A = P + nM" : "A = P(1+r)^n + M \\frac{(1+r)^n - 1}{r}"),Caption("P 为起始本金，M 为每月存入金额，r 为月利率，n 为月数。")])
+footer = Row([Caption("按月复利、月末存入。仅为计算示例，未计税费。"),Spacer(),Button("还原假设",@Reset($initial,$monthly,$years,$rate,$type),"outline",null,"sm","rotate-ccw")],3,null,null,true)

@@ -1,0 +1,11 @@
+root = Card([head, progress, tasks, Divider(), edit, footer, Celebration(done)], null, 4, 5)
+$items = ["证件和车票","充电器","雨伞","水壶","换洗衣物","耳机"]
+$packed = ["证件和车票","充电器"]
+$new = ""
+done = @Count($items) > 0 && @Count($packed) == @Count($items)
+head = Row([Title("周末旅行清单","lg"),Spacer(),Badge(done ? "已收齐" : @Count($packed) + " / " + @Count($items), done ? "success" : "info")])
+progress = Box([Box([],null,null,null,"success","full",false,@Percent(@Count($packed),@Count($items)) + "%",7)],null,null,null,"surface","full",false,"100%",7)
+tasks = Col(@Each($items,"v",Row([Box([Pressable([Row([Icon(@Includes($packed,v)?"circle-check":"circle","md",@Includes($packed,v)?"success":"faint"),Text(v,"md",@Includes($packed,v)?"muted":"ink",null,false,@Includes($packed,v))])],@Set($packed,@Toggle($packed,v)),false,3,@Includes($packed,v)?"success":"canvas")],null,null,null,null,null,null,null,null,1),IconButton("trash-2",Action([@Set($items,@Remove($items,"",v)),@Set($packed,@Remove($packed,"",v))]),"移除"+v,"ghost")])),2)
+edit = Row([Input($new,null,"text","添加物品"),Button("添加",Action([@Set($items,@Append($items,@Trim($new))),@Reset($new)]),"solid",null,null,"plus",@Trim($new)=="" || @Includes($items,@Trim($new)))],2)
+missing = @Filter(@Each($items,"v",{name:v,packed:@Includes($packed,v)}),"packed","==",false)
+footer = Row([Button("复制待带物品",@CopyToClipboard(@Join(missing,"\n","name")),"outline",null,"sm","copy",@Count(missing)==0),Spacer(),Button("重新整理",@Reset($items,$packed,$new),"ghost",null,"sm")],2,null,null,true)

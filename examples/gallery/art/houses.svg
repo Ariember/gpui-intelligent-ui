@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="360" viewBox="0 0 360 240">
+  <defs>
+    <g id="bay">
+      <path fill="#fff0d1" d="M0 0h28v59H0z"/>
+      <path fill="#375364" d="M2 4h6v18H2zm8 0h8v18h-8zm10 0h6v18h-6zM2 32h6v17H2zm8 0h8v17h-8zm10 0h6v17h-6z"/>
+      <path fill="#b9d6ce" d="M4 5h3v16H4zm9 0h4v16h-4zm9 0h3v16h-3zM4 33h3v15H4zm9 0h4v15h-4zm9 0h3v15h-3z"/>
+      <path fill="#fdf2da" d="M-2-2h32v4H-2zm0 27h32v5H-2zm0 26h32v5H-2z"/>
+    </g>
+    <g id="house">
+      <path d="M2 91V25h10L28 1l16 24h8v76z"/>
+      <path fill="#324b5d" d="M28 0l20 24h7v4H40L28 7 13 28H-2v-4H8z"/>
+      <path fill="#fff4d6" d="M5 25L28 1l21 24-3 2L28 7 9 27zM2 29h52v4H2zm0 28h52v4H2z"/>
+      <circle cx="28" cy="20" r="5" fill="#fff4d6"/><circle cx="28" cy="20" r="3" fill="#334458"/>
+      <use href="#bay" x="4" y="33"/>
+      <path fill="#fff0d1" d="M35 35h14v19H35zm0 31h14v26H35z"/>
+      <path fill="#385769" d="M38 37h8v15h-8zm0 32h8v25h-8z"/>
+      <path fill="#fff4d6" d="M32 87h18v3H32zm-2 4h23v4H30zm-1 5h26v4H29z"/>
+    </g>
+  </defs>
+  <path fill="#9bcdde" d="M0 0h360v240H0z"/>
+  <path fill="#fff3d9" d="M16 42q9-8 19-6 13-18 29 0 12-2 16 6zm231 13q10-8 28-7 17-22 41-1 17-2 26 8z"/>
+  <circle cx="216" cy="49" r="22" fill="#ffe9ac"/>
+  <path fill="#729da6" d="M0 115h59V63h20v22h26V59h17v18h18V47h17v33h14V62h21v29h28V74h14v26h25V67h17v60h84v100H0z"/>
+  <path fill="#47778b" d="M91 113l14-85 11 88zm40 14V84h30v12h28V75h16v19h33v13h23V92h33V64h9v21h14v70z"/>
+  <path fill="#30716c" d="M0 164Q10 62 80 95t66 18q12-18 28-15 10 0 17 12 17-12 48 13 44-26 71 6 28-33 50 6v105H0z"/>
+  <use href="#house" x="-10" y="61" fill="#e7a15b"/>
+  <use href="#house" x="44" y="72" fill="#d57469"/>
+  <use href="#house" x="98" y="83" fill="#6cb3af"/>
+  <use href="#house" x="152" y="94" fill="#eec46e"/>
+  <use href="#house" x="206" y="105" fill="#cc6c59"/>
+  <use href="#house" x="260" y="116" fill="#ab8ea4"/>
+  <use href="#house" x="314" y="127" fill="#7ab59c"/>
+  <path fill="#f0dcb9" d="M0 149l360 74v17H0z"/>
+  <path fill="#497763" d="M0 161l360 73v6H0z"/>
+  <path fill="#6f9d6e" d="M0 192q99-20 261 48H0z"/>
+</svg>

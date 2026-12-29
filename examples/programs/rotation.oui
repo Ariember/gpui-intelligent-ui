@@ -1,0 +1,12 @@
+root = Col([heading,stage,matrix,note],5)
+$angle = 32
+heading = Col([Row([Title("旋转与矩阵","xl"),Spacer(),Badge("线性代数","purple","axis-3d")],2,null,null,true), Text("拖动角度，观察点 P 绕原点旋转。旋转前后，向量的长度保持不变。","md","muted")],1)
+stage = Card([drawing,Slider($angle,-180,180,1,"旋转角 θ","°",[{value:-180,label:"−180°"},{value:0,label:"0°"},{value:180,label:"180°"}]),Row([Button("逆时针 90°",@Set($angle,90),"soft"),Button("顺时针 90°",@Set($angle,-90),"soft"),Spacer(),Button("归零",@Set($angle,0),"ghost",null,"sm","refresh-ccw")],2,null,null,true)],"outline",3,4)
+drawing = Svg([guides,circle,axes,arrow,center],"0 0 480 236","向量在单位圆上逆时针旋转 " + $angle + " 度",null,236)
+guides = G([@Each(@Range(0,19),"i",Line(24+i*24,10,24+i*24,226,"border",0.9)),@Each(@Range(0,9),"j",Line(24,22+j*24,456,22+j*24,"border",0.9))],null,0.8)
+circle = Circle(240,118,84,null,"faint",1.3)
+axes = G([Line(16,118,464,118,"muted",1.2),Line(240,4,240,232,"muted",1.2),SvgText("x",465,109,13,"muted"),SvgText("y",250,13,13,"muted"),SvgText("O",224,135,13,"muted")])
+arrow = G([Line(240,118,321,118,"info",3.5),Polygon("324,118 313,112 313,124","info"),Circle(324,118,4,"info"),SvgText("P",335,122,14,"info","middle","semibold"),SvgText("r = 1",282,110,13,"info","middle","medium")],"rotate(" + (0 - $angle) + " 240 118)")
+center = Circle(240,118,4,"ink")
+matrix = Col([Title("旋转变换","lg"),Math("\\begin{pmatrix} x' \\\\ y' \\end{pmatrix} = \\begin{pmatrix}\\cos\\theta & -\\sin\\theta \\\\ \\sin\\theta & \\cos\\theta\\end{pmatrix}\\begin{pmatrix} x \\\\ y \\end{pmatrix}"),Text(["当前角度", Math("\\theta = "+$angle+"^{\\circ}",true),"。正角表示逆时针旋转。"],"sm","muted")],2)
+note = Card([Title("为什么长度不变？","md"),Math("\\sqrt{x'^2+y'^2}=\\sqrt{x^2+y^2}\\,\\sqrt{\\cos^2\\theta+\\sin^2\\theta}=r"),Text("正弦和余弦的平方和等于 1，所以旋转只改变方向。","sm","muted")],"soft",2)

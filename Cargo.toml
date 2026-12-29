@@ -1,0 +1,51 @@
+[package]
+name = "gpui-intelligent-ui"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+description = "OpenUI Lang programs, state and interactive native GPUI views"
+
+[features]
+default = ["native"]
+native = ["dep:gpui", "dep:gpui-component", "dep:gpui-kit-assets", "dep:pulldown-cmark", "dep:svgtypes", "dep:ratex-parser", "dep:ratex-layout", "dep:ratex-svg", "dep:ratex-types"]
+network = ["native", "dep:reqwest", "dep:image", "dep:smol"]
+gallery = ["native", "dep:gpui_platform"]
+visual-tests = ["gallery", "gpui/test-support", "gpui_platform/test-support"]
+
+[dependencies]
+chrono = "0.4"
+fastrand = "2.5"
+gpui = { version = "=0.3.0", optional = true }
+gpui-component = { version = "=1.2.0", optional = true }
+gpui-kit-assets = { version = "=1.2.0", optional = true }
+gpui_platform = { version = "=0.3.0", optional = true, features = ["x11", "wayland", "font-kit"] }
+pulldown-cmark = { version = "0.13", default-features = false, optional = true }
+ratex-parser = { version = "0.1.16", optional = true }
+ratex-layout = { version = "0.1.16", optional = true }
+ratex-svg = { version = "0.1.16", features = ["embed-fonts"], optional = true }
+ratex-types = { version = "0.1.16", optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"], optional = true }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"], optional = true }
+smol = { version = "2", optional = true }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+svgtypes = { version = "0.16", optional = true }
+thiserror = "2"
+url = "2.5"
+
+[[example]]
+name = "gallery"
+required-features = ["gallery"]
+
+[[example]]
+name = "kettu"
+required-features = ["native"]
+
+[[example]]
+name = "providers"
+required-features = ["network"]
+
+[profile.dev]
+debug = 0

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="360" viewBox="0 0 360 240">
+  <defs>
+    <pattern id="windows" width="9" height="11" patternUnits="userSpaceOnUse">
+      <path fill="#5f7275" d="M1 2h4v6H1z"/>
+    </pattern>
+  </defs>
+  <path fill="#c0dcd8" d="M0 0h360v240H0z"/>
+  <circle cx="107" cy="64" r="30" fill="#fff0bb"/>
+  <path fill="#8aabb0" d="M0 120q30-28 63-8 40-20 111-6t109-2q52-23 77-16v57H0z"/>
+  <path fill="#3c8394" d="M0 132h360v108H0z"/>
+  <path fill="#305761" d="M1 158l27-7 31-22 23 1 18-22 35 1 23-24 72 8 47 44 24 1 9 12 48 10-123 7H48z"/>
+  <path fill="#ad896c" d="M38 148l64-19 22-16 18 5 25-17h65l39 38 57 19H152z"/>
+  <path fill="#ebd8af" d="M107 108V79l105-6 17 11v28z"/>
+  <path fill="url(#windows)" d="M111 108V83l99-6v31z"/>
+  <path fill="#465b64" d="M103 78l110-8 19 13-22-7-107 7z"/>
+  <path fill="#f6edcf" d="M227 118l6-64h9l5 64z"/>
+  <path fill="#435260" d="M229 55h17v6h-17zm2-11 6-7 7 7zm2-1h9v11h-9z"/>
+  <path fill="#d6cfa4" d="M171 143v-27h38v27zm-85 8v-21h47v21zm150-11v-12h33v12z"/>
+  <path fill="url(#windows)" d="M175 139v-20h30v20zm-86 8v-12h40v12z"/>
+  <path fill="#40645c" d="M63 125l9-26 9 26 9-34 8 39zm207-5 10-27 12 37 10-18 6 31-32-11z"/>
+  <path stroke="#a5d2ce" stroke-width="2" d="M3 177h61m12 8h76m-117 26h24m3 12h38m7-24h91m-47 25h67m-24-48h54m5 43h54m-43-19h68m-21-21h50"/>
+  <path fill="#fff5d9" d="M279 156v41h-25zm4 12 14 29h-14z"/>
+  <path fill="#923b2d" d="M250 199h51l-5 6h-38z"/>
+  <path stroke="#375465" stroke-width="2" fill="none" d="M153 44q8-2 13 5 4-8 12-7m-4 15q6-3 10 2 2-6 9-5M64 51q6-2 10 3 3-5 10-4"/>
+</svg>
