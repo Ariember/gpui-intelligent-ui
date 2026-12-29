@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::{Error, Result, functions::number};
 
-const MAX_BYTES: usize = 512 * 1024;
+pub(crate) const MAX_BYTES: usize = 512 * 1024;
 const MAX_TOKENS: usize = 100_000;
 const MAX_DEPTH: usize = 64;
 
@@ -337,7 +337,7 @@ impl std::str::FromStr for Program {
 
 /// Incremental line-oriented decoder. Pass UTF-8 text deltas, not growing snapshots.
 /// A partial last line never replaces a valid earlier statement.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Stream {
     program: Program,
     pending: String,

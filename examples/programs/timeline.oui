@@ -1,0 +1,4 @@
+root = Col([Title("Release review", "xl"), Callout("Staging is ready", "One accessibility check remains before rollout.", "warning"), Grid([checks, events], 2, 255, 4), report], 4)
+checks = Card([Title("Verification"), Steps([{label:"Build packages",status:"done",detail:"Three targets passed."},{label:"Review keyboard navigation",status:"active",detail:"Verify the focus order in the editor."},{label:"Publish release notes",status:"pending"}])])
+events = Card([Title("Build history"), Timeline([{time:"09:05",label:"Build started",detail:"Release candidate 4"},{time:"09:18",label:"Integration tests passed",status:"success",detail:"All 86 cases passed."},{time:"09:31",label:"Awaiting review",status:"active",detail:"Staging build deployed."}])])
+report = Card([KeyValue([{label:"Build",value:"rc-04",mono:true},{label:"Environment",value:"Staging"},{label:"Checks",value:"86 passed",tone:"success"}]), FileLink("Open test report", "report", 7)], "soft", 2, 4)

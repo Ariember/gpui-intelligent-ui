@@ -112,7 +112,7 @@ impl Frame<'_, '_> {
             .p(px(30.))
             .bg(self.p.surface)
             .debug_selector(|| format!("{key}.canvas"));
-        if self.ui.document.partial {
+        if self.locked() {
             return surface;
         }
         surface = surface
@@ -214,11 +214,12 @@ impl Frame<'_, '_> {
         let vp = self.window.viewport_size();
         let camera = &self.ui.cameras[key];
         let id = key.to_string();
+        let disabled = self.locked();
         let holder = div()
             .id(SharedString::from(format!("{key}.map")))
             .track_focus(&camera.focus)
             .on_key_down(self.cx.listener(move |ui, ev: &gpui::KeyDownEvent, _, cx| {
-                if ui.document.partial {
+                if disabled || ui.locked() {
                     return;
                 }
                 let Some(cam) = ui.cameras.get_mut(&id) else {

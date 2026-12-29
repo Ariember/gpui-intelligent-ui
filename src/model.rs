@@ -26,15 +26,25 @@ macro_rules! component_types {
     };
 }
 
-component_types! {Col, Row, Box, Grid, Card, Carousel, Popover, Divider, Spacer, Title, Text, Caption, Label, Badge, Link, List, ListItem, Markdown, Quote, Code, Math, Button, IconButton, Pressable, Input, TextArea, Select, SegmentedControl, Slider, Checkbox, RadioGroup, DatePicker, Timer, Form, Image, Icon, Table, Chart, YouTube, Flashcard, Celebration, Svg, Circle, Ellipse, Rect, Line, Path, Polyline, Polygon, SvgText, G, HtmlView, SearchImage, Map, MapMarker}
+component_types! {
+    Col, Row, Box, Grid, Card, Carousel, Popover, Divider, Spacer, Title, Text, Caption,
+    Label, Badge, Link, List, ListItem, Markdown, Quote, Code, Math, Button, IconButton,
+    Pressable, Input, TextArea, Select, SegmentedControl, Slider, Checkbox, RadioGroup,
+    DatePicker, Timer, Form, Image, Icon, Table, Chart, YouTube, Flashcard, Celebration,
+    Svg, Circle, Ellipse, Rect, Line, Path, Polyline, Polygon, SvgText, G, HtmlView,
+    SearchImage, Map, MapMarker, Metric, Progress, Tabs, Switch, CheckboxGroup, Steps,
+    Timeline, Callout, KeyValue, Disabled, Gallery, ImageCompare, FileLink,
+}
 
 impl Component {
     pub(crate) fn binding_index(self) -> Option<usize> {
         use Component::*;
         match self {
             Input | TextArea | Select | SegmentedControl | Slider | Checkbox | RadioGroup
-            | DatePicker | Timer => Some(0),
+            | DatePicker | Timer | Tabs | Switch | CheckboxGroup => Some(0),
             Map => Some(2),
+            Table => Some(3),
+            Chart => Some(8),
             _ => None,
         }
     }
@@ -52,6 +62,11 @@ pub(crate) struct Step {
 pub struct Action(pub(crate) Vec<Step>);
 
 impl Action {
+    /// Tool submissions are separate from conversational actions.
+    pub fn is_submission(&self) -> bool {
+        self.0.iter().any(|step| step.name == "@Submit")
+    }
+
     /// State keys explicitly assigned or reset by this action, even when
     /// their stored values happen to be unchanged.
     pub fn targets(&self) -> impl Iterator<Item = &str> {

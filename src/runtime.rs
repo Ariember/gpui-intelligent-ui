@@ -1,5 +1,5 @@
 use crate::{
-    Arg, Component, Document, Effect, Error, Node, Program, Query, Result, State, Value,
+    Arg, Component, Document, Effect, Error, Node, Program, Query, Result, Revision, State, Value,
     eval::{Evaluator, Replies, check_state, check_value},
     functions::{display, numeric},
     lang::{Expr, Expression},
@@ -34,12 +34,13 @@ impl Prepared {
 /// The state of one answer. The host owns its persistence and all external I/O.
 #[derive(Debug, Clone)]
 pub struct Runtime {
-    program: Arc<Program>,
+    pub(crate) program: Arc<Program>,
+    pub(crate) revision: Revision,
     state: State,
     defaults: Arc<State>,
     default_warnings: Arc<[String]>,
     edited: BTreeSet<String>,
-    replies: Arc<Replies>,
+    pub(crate) replies: Arc<Replies>,
 }
 
 impl Runtime {
@@ -52,6 +53,7 @@ impl Runtime {
         check_state(&defaults)?;
         Ok(Self {
             program: Arc::new(program),
+            revision: Revision::next(),
             state: defaults.clone(),
             defaults: Arc::new(defaults),
             default_warnings: warnings.into(),
@@ -80,6 +82,71 @@ impl Runtime {
         &self.state
     }
 
+    /// Atomically apply an asynchronous host reply. A field must be declared or bound.
+    /// Validate against the resulting frame so interdependent options can change together.
+    pub fn apply_patch(
+        &mut self,
+        base: Revision,
+        fields: State,
+    ) -> std::result::Result<Revision, crate::PatchError> {
+        *self = self.patched(base, fields)?.into_runtime();
+        Ok(self.revision)
+    }
+
+    pub(crate) fn patched(
+        &self,
+        base: Revision,
+        fields: State,
+    ) -> std::result::Result<Prepared, crate::PatchError> {
+        if base != self.revision {
+            return Err(crate::PatchError::Stale);
+        }
+        check_state(&fields)?;
+        let mut next = self.clone();
+        let mut keys = BTreeSet::new();
+        for (name, value) in fields {
+            let key = Self::state_key(&name)?;
+            if !keys.insert(key.to_owned()) {
+                return Err(Error::Invalid("duplicate patch key").into());
+            }
+            next.state.insert(key.to_owned(), value);
+            next.edited.insert(key.to_owned());
+        }
+        check_state(&next.state)?;
+        let document = next.render()?;
+        let mut errors = BTreeMap::new();
+        let mut unbound = keys.clone();
+        document.root.visit(&mut |node| {
+            if let Some(key) = &node.binding
+                && keys.contains(key)
+            {
+                unbound.remove(key);
+                if let Some(message) = validate(node, &next.state[key]) {
+                    errors.insert(key.clone(), message.to_owned());
+                }
+            }
+        });
+        for key in unbound {
+            let Some(default) = self.defaults.get(&key) else {
+                return Err(Error::Invalid("unknown patch key").into());
+            };
+            let value = &next.state[&key];
+            if !default.is_null()
+                && std::mem::discriminant(default) != std::mem::discriminant(value)
+            {
+                errors.insert(key, "Invalid field value".to_owned());
+            }
+        }
+        if !errors.is_empty() {
+            return Err(Error::Validation(errors).into());
+        }
+        next.revision = Revision::next();
+        Ok(Prepared {
+            runtime: next,
+            document,
+        })
+    }
+
     #[cfg(feature = "native")]
     pub(crate) fn retain_active(&mut self, document: &Document) {
         if !self.replies.is_empty() {
@@ -99,6 +166,7 @@ impl Runtime {
             next.edited.insert(key.to_owned());
         }
         check_state(&next.state)?;
+        next.revision = Revision::next();
         *self = next;
         Ok(())
     }
@@ -128,10 +196,12 @@ impl Runtime {
             return Err(err);
         }
         self.edited.insert(key.to_owned());
+        self.revision = Revision::next();
         Ok(())
     }
 
     pub fn reset(&mut self, key: &str) {
+        self.revision = Revision::next();
         let key = key.strip_prefix('$').unwrap_or(key);
         self.edited.remove(key);
         if let Some(v) = self.defaults.get(key) {
@@ -142,6 +212,7 @@ impl Runtime {
     }
 
     pub fn reset_all(&mut self) {
+        self.revision = Revision::next();
         self.state = (*self.defaults).clone();
         self.edited.clear();
     }
@@ -186,6 +257,7 @@ impl Runtime {
         let replies = Arc::make_mut(&mut self.replies);
         replies.retain(|(q, _)| q != query && current.iter().any(|(active, _)| q == active));
         replies.push((query.clone(), reply));
+        self.revision = Revision::next();
         Ok(())
     }
 
@@ -195,6 +267,7 @@ impl Runtime {
             return Err(Error::StaleQuery);
         }
         Arc::make_mut(&mut self.replies).retain(|(q, _)| q != query);
+        self.revision = Revision::next();
         Ok(())
     }
 
@@ -275,6 +348,9 @@ impl Runtime {
             }
         }
         check_state(&state)?;
+        if self.state != state || self.edited != edited {
+            self.revision = Revision::next();
+        }
         self.state = state;
         self.edited = edited;
         Ok(effects)
@@ -310,14 +386,14 @@ pub(crate) fn open_url(text: &str) -> Result<Effect> {
     Ok(Effect::OpenUrl { url: url.into() })
 }
 
-fn form_state(form: Option<&Node>, state: &State) -> Result<State> {
+pub(crate) fn form_state(form: Option<&Node>, state: &State) -> Result<State> {
     let mut values = State::new();
     let mut errors = BTreeMap::new();
     if let Some(form) = form {
         if form.kind != Component::Form {
             return Err(Error::Invalid("expected a Form"));
         }
-        form.visit(&mut |field| {
+        crate::host::visit_fields(form, &mut |field| {
             let Some(key) = field.binding.as_ref() else {
                 return;
             };
@@ -334,16 +410,21 @@ fn form_state(form: Option<&Node>, state: &State) -> Result<State> {
     Ok(values)
 }
 
-fn validate(field: &Node, value: &Value) -> Option<&'static str> {
+pub(crate) fn validate(field: &Node, value: &Value) -> Option<&'static str> {
     use Component::*;
+    if let Some(error) = crate::host::type_error(field, value) {
+        return Some(error);
+    }
     let index = match field.kind {
-        Input | TextArea | Select | DatePicker | RadioGroup => 4,
-        Checkbox => 3,
+        Input | TextArea | Select | DatePicker | RadioGroup | CheckboxGroup => 4,
+        Checkbox | Switch => 3,
+        Table => 2,
+        Chart => 7,
         _ => return None,
     };
     let rules = field.value(index);
     let text = display(value);
-    if text.trim().is_empty() || value == false {
+    if text.trim().is_empty() || value == false || value.as_array().is_some_and(Vec::is_empty) {
         return (rules["required"] == true).then_some("This field is required");
     }
     let n = numeric(value);
@@ -360,7 +441,9 @@ fn validate(field: &Node, value: &Value) -> Option<&'static str> {
             return Some("Above maximum");
         }
     }
-    let len = text.chars().count() as u64;
+    let len = value
+        .as_array()
+        .map_or_else(|| text.chars().count(), Vec::len) as u64;
     if rules["minLength"].as_u64().is_some_and(|min| len < min) {
         return Some("Too short");
     }

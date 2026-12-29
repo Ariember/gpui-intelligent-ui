@@ -5,9 +5,11 @@
 mod answer;
 mod eval;
 mod functions;
+mod host;
 mod lang;
 mod model;
-pub use answer::{PromptOptions, SavedAnswer, ToolDescription};
+pub use answer::{HostPrompt, PromptOptions, SavedAnswer, ToolDescription};
+pub use host::{Capabilities, PatchError, Revision, ToolSubmission};
 #[cfg(feature = "native")]
 mod native;
 #[cfg(feature = "network")]
@@ -17,8 +19,9 @@ pub use network::Network;
 mod runtime;
 #[cfg(feature = "native")]
 pub use native::{
-    AnswerBlock, BlockEvent, ImageAsset, ImageRequest, IntelligentUi, Language, MapData,
-    MapRequest, Palette, Services, StreetNetwork, UiEvent,
+    AnswerBlock, BlockEvent, HostEvent, ImageAsset, ImageRequest, IntelligentUi, Language, MapData,
+    MapRequest, Palette, Services, StreetNetwork, SubmissionId, SubmissionState, UiEvent,
+    ViewOptions,
 };
 
 pub use lang::{Program, Stream, is_openui_fence};
@@ -42,7 +45,7 @@ pub const SYSTEM_PROMPT: &str = concat!(
 /// For embedding interactive answers alongside an existing Markdown chat format.
 pub const FENCED_PROMPT: &str = concat!(
     "When an interactive answer would help, put one complete OpenUI Lang program inside a Markdown code block with the language tag openui. ",
-    "Apply the following rules inside that block only. Keep normal prose and unrelated code outside it. Do not use the ui tag for OpenUI programs.\n\n",
+    "Apply the following rules inside that block only. Keep normal prose and unrelated code outside it.\n\n",
     include_str!("prompt.txt")
 );
 

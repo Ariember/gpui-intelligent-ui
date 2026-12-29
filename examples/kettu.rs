@@ -2,17 +2,26 @@
 //! The shell already owns gpui_component::init and its Root window.
 use gpui::{App, Context, Entity, EventEmitter, Render, Subscription, Window, div, prelude::*};
 use gpui_intelligent_ui::{
-    AnswerBlock, BlockEvent, Effect, Language, Prepared, Result, State, UiEvent,
+    AnswerBlock, BlockEvent, Capabilities, Effect, HostEvent, Language, Prepared, PromptOptions,
+    Result, State, SubmissionId, ToolSubmission, UiEvent,
 };
+
+/// Keep the originating message and this ID together until the host replies.
+/// The parent must still validate fields and context against its own schema.
+pub struct ExportRequest {
+    pub id: SubmissionId,
+    pub submission: ToolSubmission,
+}
 
 /// Example host. The parent decides whether a requested effect is permitted.
 pub struct KettuMessage {
     block: Entity<AnswerBlock>,
-    _events: Subscription,
+    _events: [Subscription; 2],
     error: Option<String>,
 }
 
 impl EventEmitter<Effect> for KettuMessage {}
+impl EventEmitter<ExportRequest> for KettuMessage {}
 
 impl KettuMessage {
     pub fn from_fence(
@@ -22,7 +31,26 @@ impl KettuMessage {
         cx: &mut App,
     ) -> Option<Entity<Self>> {
         let block = AnswerBlock::from_fence(info, body, saved, Language::Chinese, cx)?;
-        Some(cx.new(|cx: &mut Context<Self>| {
+        Some(Self::bind(block, cx))
+    }
+
+    /// Only the tool surface enables structured submissions. Ordinary chat
+    /// messages keep the default capabilities even if their source uses @Submit.
+    pub fn export_form(cx: &mut App) -> Entity<Self> {
+        let block = AnswerBlock::from_fence_with(
+            "openui",
+            include_str!("programs/tool.oui"),
+            None,
+            Language::Chinese,
+            |ui| ui.with_capabilities(export_capabilities()),
+            cx,
+        )
+        .expect("known OpenUI fence");
+        Self::bind(block, cx)
+    }
+
+    fn bind(block: Entity<AnswerBlock>, cx: &mut App) -> Entity<Self> {
+        cx.new(|cx: &mut Context<Self>| {
             let events = cx.subscribe(&block, |this, _, event: &BlockEvent, cx| {
                 match &event.event {
                     UiEvent::Changed => {
@@ -48,12 +76,42 @@ impl KettuMessage {
                     UiEvent::Image(_) | UiEvent::Map(_) => {}
                 }
             });
+            let host = cx.subscribe(&block, |_, block, event: &HostEvent, cx| {
+                match event {
+                    HostEvent::Submit { id, submission } if submission.action_id == "export" => {
+                        cx.emit(ExportRequest {
+                            id: *id,
+                            submission: submission.clone(),
+                        });
+                    }
+                    HostEvent::Submit { id, .. } => {
+                        block.update(cx, |b, cx| {
+                            b.finish_submission(*id, Err("未授权的操作".into()), cx)
+                        });
+                    }
+                    HostEvent::Resized(_) => cx.notify(),
+                    // The block displays preparation errors. No resource gestures are enabled.
+                    _ => {}
+                }
+            });
             Self {
                 block,
-                _events: events,
+                _events: [events, host],
                 error: None,
             }
-        }))
+        })
+    }
+
+    /// Call on the original message only, after the host has authorized and
+    /// completed the operation. Return false for expired or duplicate replies.
+    pub fn finish_export(
+        &self,
+        id: SubmissionId,
+        reply: std::result::Result<(), String>,
+        cx: &mut App,
+    ) -> bool {
+        self.block
+            .update(cx, |block, cx| block.finish_submission(id, reply, cx))
     }
 
     pub fn saved_fields(&self, keys: &[&str], cx: &App) -> Option<State> {
@@ -79,11 +137,25 @@ impl Render for KettuMessage {
     }
 }
 
+fn export_capabilities() -> Capabilities {
+    Capabilities {
+        tool_submit: true,
+        ..Default::default()
+    }
+}
+
 fn main() -> Result<()> {
     let answer = Prepared::parse(include_str!("programs/packing.oui"))?;
+    let form = Prepared::parse(include_str!("programs/tool.oui"))?;
+    let options = PromptOptions::default();
+    let prompt = options.for_host(export_capabilities());
     let mut count = 0;
     answer.document().root.visit(&mut |_| count += 1);
-    println!("OpenUI · {count} 个节点，可挂载到 GPUI 消息中");
+    form.document().root.visit(&mut |_| count += 1);
+    println!(
+        "OpenUI · 聊天和工具示例共 {count} 个节点，精简提示词 {} 字节",
+        prompt.compact().len()
+    );
     Ok(())
 }
 

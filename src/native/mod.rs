@@ -1,17 +1,22 @@
 //! Host-embeddable GPUI view. Call gpui_component::init once in the application.
 mod block;
 mod controls;
+mod details;
+mod host;
+pub use host::{HostEvent, SubmissionId, SubmissionState, ViewOptions};
 mod layout;
 mod media;
 mod paint;
 mod plot;
 mod popup;
 mod prose;
+mod resources;
 mod services;
 mod streets;
 pub use services::Services;
 pub use streets::StreetNetwork;
 mod svg;
+mod table;
 mod theme;
 pub use block::{AnswerBlock, BlockEvent};
 pub use media::{ImageAsset, ImageRequest, MapData, MapRequest};
@@ -64,12 +69,15 @@ type Renderer = dyn Fn(&Node, &mut Window, &mut App) -> Option<AnyElement>;
 pub struct IntelligentUi {
     runtime: Runtime,
     document: Document,
-    language: Language,
-    palette: Option<Palette>,
+    options: ViewOptions,
+    capabilities: crate::Capabilities,
+    submission: SubmissionState,
+    last_size: Option<gpui::Size<gpui::Pixels>>,
     renderer: Option<Rc<Renderer>>,
     error: Option<Error>,
     errors: BTreeMap<String, String>,
     fields: HashMap<String, controls::Field>,
+    tables: HashMap<String, table::TableState>,
     expanded: HashSet<String>,
     selection: HashMap<String, String>,
     widths: HashMap<String, f32>,
@@ -77,11 +85,11 @@ pub struct IntelligentUi {
     jobs: services::Jobs,
     pending_assets: bool,
     images: HashMap<ImageRequest, media::Photo>,
+    resources: HashMap<String, std::result::Result<Arc<gpui::Image>, String>>,
     image_requests: bool,
     map_requests: bool,
     maps: Vec<(MapRequest, media::MapReply)>,
     cameras: HashMap<String, media::Camera>,
-    motion: bool,
     celebrations: HashMap<String, Option<std::time::Instant>>,
 }
 
@@ -96,16 +104,21 @@ impl IntelligentUi {
     }
 
     /// Mount an already evaluated first frame on the foreground thread.
-    pub fn from_prepared(prepared: Prepared) -> Self {
+    pub fn from_prepared(mut prepared: Prepared) -> Self {
+        // A host may mount a cloned runtime in several messages.
+        prepared.runtime.revision = crate::Revision::next();
         Self {
             runtime: prepared.runtime,
             document: prepared.document,
-            language: Language::English,
-            palette: None,
+            options: ViewOptions::default(),
+            capabilities: crate::Capabilities::default(),
+            submission: SubmissionState::Idle,
+            last_size: None,
             renderer: None,
             error: None,
             errors: BTreeMap::new(),
             fields: HashMap::new(),
+            tables: HashMap::new(),
             expanded: HashSet::new(),
             selection: HashMap::new(),
             widths: HashMap::new(),
@@ -113,25 +126,25 @@ impl IntelligentUi {
             jobs: services::Jobs::default(),
             pending_assets: false,
             images: HashMap::new(),
+            resources: HashMap::new(),
             image_requests: false,
             map_requests: false,
             maps: Vec::new(),
             cameras: HashMap::new(),
-            motion: true,
             celebrations: HashMap::new(),
         }
     }
 
     pub fn with_language(mut self, language: Language) -> Self {
-        self.language = language;
+        self.options.language = language;
         self
     }
     pub fn with_palette(mut self, palette: Palette) -> Self {
-        self.palette = Some(palette);
+        self.options.palette = Some(palette);
         self
     }
     pub fn with_motion(mut self, enabled: bool) -> Self {
-        self.motion = enabled;
+        self.options.reduce_motion = !enabled;
         self
     }
 
@@ -171,7 +184,7 @@ impl IntelligentUi {
                 .any(|(_, m)| matches!(m, media::MapReply::Loading))
     }
     pub fn set_palette(&mut self, palette: Option<Palette>, cx: &mut Context<Self>) {
-        self.palette = palette;
+        self.options.palette = palette;
         cx.notify();
     }
 
@@ -181,6 +194,7 @@ impl IntelligentUi {
         self.replace(next, false, cx)
     }
 
+    /// Simulate an edit and send UiEvent::Changed. For host synchronization use apply_patch.
     pub fn set(&mut self, key: &str, value: Value, cx: &mut Context<Self>) -> Result<()> {
         let mut next = self.runtime.clone();
         next.set(key, value)?;
@@ -198,13 +212,21 @@ impl IntelligentUi {
         self.replace(next, false, cx)
     }
 
-    fn replace(
-        &mut self,
-        mut runtime: Runtime,
-        changed: bool,
-        cx: &mut Context<Self>,
-    ) -> Result<()> {
-        let document = runtime.render()?;
+    fn replace(&mut self, runtime: Runtime, changed: bool, cx: &mut Context<Self>) -> Result<()> {
+        self.install(runtime.prepare()?, changed, cx);
+        Ok(())
+    }
+
+    fn install(&mut self, prepared: Prepared, changed: bool, cx: &mut Context<Self>) {
+        let Prepared {
+            mut runtime,
+            document,
+        } = prepared;
+        if self.runtime.state() != runtime.state()
+            || !Arc::ptr_eq(&self.runtime.program, &runtime.program)
+        {
+            self.cancel_pending();
+        }
         runtime.retain_active(&document);
         self.error = None;
         self.errors
@@ -216,7 +238,6 @@ impl IntelligentUi {
             cx.emit(UiEvent::Changed);
         }
         cx.notify();
-        Ok(())
     }
 
     fn report(&mut self, error: Error, cx: &mut Context<Self>) {
@@ -230,30 +251,41 @@ impl IntelligentUi {
     }
 
     fn change(&mut self, key: &str, value: Value, cx: &mut Context<Self>) {
+        if self.locked() || self.runtime.state().get(key) == Some(&value) {
+            return;
+        }
         if let Err(err) = self.set(key, value, cx) {
             self.report(err, cx);
         }
     }
 
     fn activate(&mut self, node: &Node, form: Option<&Node>, cx: &mut Context<Self>) {
+        if self.locked() || self.composing(cx) {
+            return;
+        }
+        if let Arg::Action(action) = node.arg(1)
+            && action.is_submission()
+        {
+            if let Err(err) = self.submit(node, form, cx) {
+                self.report(err, cx);
+            }
+            return;
+        }
         let mut draft = self.runtime.clone();
         let result = draft.activate(node, form).and_then(|effects| {
             // A partially typed number has no JSON numeric value. It must
             // block submission even for an otherwise optional field.
-            let invalid: BTreeMap<_, _> = self.fields.values()
-                .filter(|field| field.invalid_number && effects.iter().any(|effect| {
-                    matches!(effect, Effect::ToAssistant { form, .. } if form.get(&field.binding).is_some_and(Value::is_null))
-                }))
-                .map(|field| (field.binding.clone(), "Enter a number".to_owned()))
-                .collect();
-            if !invalid.is_empty() {
-                return Err(Error::Validation(invalid));
+            for effect in &effects {
+                if let Effect::ToAssistant { form, .. } = effect {
+                    self.check_numbers(form)?;
+                }
             }
             let changed = draft.state() != self.runtime.state();
             self.replace(draft, changed, cx)?;
             if let Arg::Action(action) = node.arg(1) {
                 let written: HashSet<_> = action.targets().collect();
-                self.fields.retain(|_, field| !written.contains(field.binding.as_str()));
+                self.fields
+                    .retain(|_, field| !written.contains(field.binding.as_str()));
                 for key in written {
                     self.errors.remove(key);
                     self.timers.remove(key);
@@ -270,6 +302,9 @@ impl IntelligentUi {
     }
 
     fn link(&mut self, url: &str, cx: &mut Context<Self>) {
+        if self.locked() || self.composing(cx) {
+            return;
+        }
         match crate::runtime::open_url(url) {
             Ok(effect) => cx.emit(UiEvent::Effect(effect)),
             Err(err) => self.report(err, cx),
@@ -291,7 +326,9 @@ struct Frame<'a, 'b> {
     p: Palette,
     lang: Language,
     form: Option<Arc<Node>>,
+    disabled: bool,
     active_fields: HashSet<String>,
+    active_tables: HashSet<String>,
     active_timers: HashSet<String>,
     active_maps: Vec<MapRequest>,
     active_cameras: HashSet<String>,
@@ -304,11 +341,14 @@ fn col() -> Div {
 fn row() -> Div {
     div().flex().flex_row().items_center().min_w_0()
 }
+fn font(size: f32) -> gpui::Rems {
+    gpui::rems(size / 16.)
+}
 fn label(text: impl Into<SharedString>, size: f32, color: Hsla) -> Div {
     div()
         .min_w_0()
-        .text_size(px(size))
-        .line_height(px((size * 1.42).ceil()))
+        .text_size(font(size))
+        .line_height(font((size * 1.42).ceil()))
         .text_color(color)
         .child(text.into())
 }
@@ -318,22 +358,25 @@ impl Render for IntelligentUi {
         self.pending_assets = false;
         self.query_events(cx);
         self.image_events(cx);
-        let p = self.palette.unwrap_or_else(|| {
+        let p = self.options.palette.unwrap_or_else(|| {
             if cx.theme().is_dark() {
                 Palette::dark()
             } else {
                 Palette::light()
             }
         });
-        let lang = self.language;
+        let lang = self.options.language;
         let mut body = col()
             .id(("intelligent-ui", cx.entity_id()))
             .tab_group()
             .w_full()
             .gap(px(10.))
-            .text_size(px(14.))
-            .line_height(px(21.))
+            .text_size(font(14.))
+            .line_height(font(21.))
             .text_color(p.ink);
+        if let Some(status) = self.status(p) {
+            body = body.child(status);
+        }
         if let Some(err) = &self.error {
             body = body.child(label(err.to_string(), 13., p.danger));
         }
@@ -352,7 +395,7 @@ impl Render for IntelligentUi {
                 .p_2()
                 .rounded_md()
                 .child(label(format!("{} · {status}", query.tool), 13., p.warning).flex_1());
-            if failed && !self.document.partial {
+            if failed && !self.locked() {
                 let query = query.clone();
                 let title = lang.pick("Retry", "重试");
                 line = line.child(
@@ -365,6 +408,9 @@ impl Render for IntelligentUi {
                         .tab_index(0)
                         .on_click(cx.listener(move |ui, _, _, cx| {
                             cx.stop_propagation();
+                            if ui.locked() {
+                                return;
+                            }
                             if let Err(err) = ui.refresh(&query, cx) {
                                 ui.report(err, cx);
                             }
@@ -392,13 +438,19 @@ impl Render for IntelligentUi {
             p,
             lang,
             form: None,
+            disabled: false,
             active_fields: HashSet::new(),
+            active_tables: HashSet::new(),
             active_timers: HashSet::new(),
             active_maps: Vec::new(),
             active_cameras: HashSet::new(),
             active_celebrations: HashSet::new(),
         };
         let rendered = frame.node(&root, "root");
+        frame
+            .ui
+            .tables
+            .retain(|key, _| frame.active_tables.contains(key));
         frame
             .ui
             .fields
@@ -420,11 +472,20 @@ impl Render for IntelligentUi {
             .ui
             .cameras
             .retain(|key, _| frame.active_cameras.contains(key));
-        body.child(rendered)
+        col().w_full().child(host::Surface {
+            child: body.flex_shrink_0().child(rendered).into_any_element(),
+            owner: cx.weak_entity(),
+            previous: self.last_size,
+            rem: px(16. * self.options.factor()),
+        })
     }
 }
 
 impl Frame<'_, '_> {
+    fn locked(&self) -> bool {
+        self.disabled || self.ui.locked()
+    }
+
     fn clickable(
         &self,
         base: Div,
@@ -438,9 +499,10 @@ impl Frame<'_, '_> {
             .id(SharedString::from(key.to_owned()))
             .role(Role::Button)
             .aria_label(title.to_owned());
-        if self.ui.document.partial {
+        if self.locked() {
             return button.opacity(0.6);
         }
+        let revision = self.ui.revision();
         button
             .tab_index(0)
             .cursor_pointer()
@@ -449,6 +511,9 @@ impl Frame<'_, '_> {
             .focus_visible(|s| s.border_color(p.info).bg(p.info.opacity(0.16)))
             .on_click(self.cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
+                if this.locked() || this.revision() != revision {
+                    return;
+                }
                 handler(this, window, cx);
             }))
     }
@@ -461,12 +526,22 @@ impl Frame<'_, '_> {
         }
         use C::*;
         match n.kind {
+            Disabled => {
+                let prev = self.disabled;
+                self.disabled |= n.bool(0);
+                let children = self.content(n.arg(1), key);
+                self.disabled = prev;
+                col().gap_2().children(children).into_any_element()
+            }
             Col | Row | Card | Box | Grid | Carousel | Form | Popover | Divider | Spacer
             | Flashcard => self.layout(n, key),
             Title | Text | Caption | Label | Badge | Link | List | ListItem | Markdown | Quote
             | Code | Math => self.prose(n, key),
             Button | IconButton | Pressable | Input | TextArea | Select | SegmentedControl
-            | Slider | Checkbox | RadioGroup | DatePicker | Timer => self.control(n, key),
+            | Slider | Checkbox | RadioGroup | DatePicker | Timer | Tabs | Switch
+            | CheckboxGroup => self.control(n, key),
+            Metric | Progress | Timeline | Steps | KeyValue | Callout | Gallery | ImageCompare
+            | FileLink => self.details(n, key),
             HtmlView => label(
                 self.lang
                     .pick("Unsupported HTML content", "原生视图不支持此内容"),
@@ -475,8 +550,14 @@ impl Frame<'_, '_> {
             )
             .into_any_element(),
             Image | SearchImage | Icon | YouTube | Celebration | Map => self.media(n, key),
-            Table => self.table(n, key),
-            Chart => self.chart(n, key),
+            Table | Chart => {
+                let data = if n.kind == Table {
+                    self.table(n, key)
+                } else {
+                    self.chart(n, key)
+                };
+                self.field_error(n.binding.as_deref().unwrap_or_default(), data)
+            }
             Svg => self.drawing(n, key),
             MapMarker | Circle | Ellipse | Rect | Line | Path | Polyline | Polygon | SvgText
             | G => label(

@@ -10,7 +10,11 @@ use gpui_component::{
     Root, Theme, ThemeMode,
     input::{Textarea, TextareaState},
 };
-use gpui_intelligent_ui::{Effect, IntelligentUi, Language, Palette, Runtime, UiEvent};
+#[cfg(test)]
+use gpui_intelligent_ui::Runtime;
+use gpui_intelligent_ui::{
+    Capabilities, Effect, HostEvent, IntelligentUi, Language, Palette, Prepared, UiEvent,
+};
 use std::{collections::HashMap, path::PathBuf};
 
 fn glyph(name: &str, color: Hsla) -> impl IntoElement {
@@ -30,6 +34,7 @@ struct Gallery {
     menu: bool,
     feedback: Option<String>,
     scroll: ScrollHandle,
+    preparation: Option<gpui::Task<()>>,
 }
 
 impl Gallery {
@@ -43,6 +48,7 @@ impl Gallery {
             editor: None,
             feedback: None,
             scroll: ScrollHandle::new(),
+            preparation: None,
         };
         this.select(selected, cx);
         this
@@ -54,77 +60,148 @@ impl Gallery {
         self.menu = false;
         self.feedback = None;
         self.scroll.set_offset(Default::default());
+        self.preparation = None;
         if !self.answers.contains_key(&index) {
-            let sample = &self.samples[index];
-            match Runtime::parse(&sample.source).and_then(IntelligentUi::new) {
-                Ok(view) => {
-                    let lang = if sample.group == "互动示例" {
-                        Language::Chinese
-                    } else {
-                        Language::English
-                    };
-                    let local_map =
-                        matches!(sample.id.as_str(), "route" | "component-map" | "primitives");
-                    let answer = cx.new(|_| {
-                        let mut services = gpui_intelligent_ui::Services::default()
-                            .images(|img| async move { catalog::local_image(&img) });
-                        if local_map {
-                            services = services.maps(|req| async move { catalog::local_map(&req) });
+            let source = self.samples[index].source.clone();
+            let parse = cx.background_spawn(async move { Prepared::parse(&source) });
+            self.preparation = Some(cx.spawn(async move |weak, cx| {
+                let prepared = parse.await;
+                if let Some(gallery) = weak.upgrade() {
+                    gallery.update(cx, |this, cx| {
+                        if this.selected != index {
+                            return;
                         }
-                        view.with_language(lang).with_services(services)
-                    });
-                    cx.subscribe(&answer, move |this, answer, event: &UiEvent, cx| {
-                        match event {
-                            UiEvent::Changed => {
-                                this.feedback = None;
-                            }
-                            UiEvent::Effect(effect) => {
-                                this.feedback = Some(match effect {
-                                    Effect::CopyToClipboard { text } => {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            text.clone(),
-                                        ));
-                                        "已复制到剪贴板".into()
-                                    }
-                                    Effect::OpenUrl { url } => format!("链接预览 · {url}"),
-                                    Effect::ToAssistant { message, form, .. } => {
-                                        format!("本地预览 · {message} · {} 个表单字段", form.len())
-                                    }
-                                });
-                            }
-                            UiEvent::Query(q) => {
-                                let response = catalog::demo_data(q);
-                                if let Err(err) =
-                                    answer.update(cx, |ui, cx| ui.resolve(q, response, cx))
-                                {
-                                    this.feedback = Some(err.to_string());
-                                }
-                            }
-                            UiEvent::Error(error) => this.feedback = Some(error.to_string()),
-                            UiEvent::Map(_) | UiEvent::Image(_) => {
-                                this.feedback = Some("未配置该媒体服务".into())
-                            }
+                        this.preparation = None;
+                        match prepared {
+                            Ok(frame) => this.mount(index, IntelligentUi::from_prepared(frame), cx),
+                            Err(error) => this.feedback = Some(error.to_string()),
                         }
                         cx.notify();
-                    })
-                    .detach();
-                    self.answers.insert(index, answer);
+                    });
                 }
-                Err(error) => self.feedback = Some(error.to_string()),
-            }
+            }));
         }
         cx.notify();
+    }
+
+    fn mount(&mut self, index: usize, view: IntelligentUi, cx: &mut Context<Self>) {
+        let sample = &self.samples[index];
+        let lang = if sample.group == "互动示例"
+            || matches!(sample.id.as_str(), "dashboard" | "tool" | "compare")
+        {
+            Language::Chinese
+        } else {
+            Language::English
+        };
+        let local_map = matches!(sample.id.as_str(), "route" | "component-map" | "primitives");
+        let answer = cx.new(|_| {
+            let mut services = gpui_intelligent_ui::Services::default()
+                .images(|img| async move { catalog::local_image(&img) });
+            if local_map {
+                services = services.maps(|req| async move { catalog::local_map(&req) });
+            }
+            let mut view = view
+                .with_language(lang)
+                .with_services(services)
+                .with_capabilities(Capabilities {
+                    tool_submit: sample.id == "tool",
+                    file_links: sample.id == "timeline",
+                    resources: sample.id == "compare",
+                    lightbox: sample.id == "compare",
+                });
+            if sample.id == "compare" {
+                for (id, subject) in [
+                    ("bridge", "Golden Gate Bridge"),
+                    ("houses", "Painted Ladies"),
+                    ("island", "Alcatraz Island"),
+                    ("cable", "San Francisco cable car"),
+                ] {
+                    let photo = catalog::local_image(&gpui_intelligent_ui::ImageRequest::Search(
+                        subject.into(),
+                    ))
+                    .expect("bundled image");
+                    view = view.with_resource(id, photo).expect("known image id");
+                }
+            }
+            view
+        });
+        let mut attempted = false;
+        cx.subscribe(&answer, move |this, answer, event: &HostEvent, cx| {
+            match event {
+                HostEvent::Submit { id, submission } => {
+                    let reply = if submission.action_id != "export" {
+                        Err("示例未授权此操作".into())
+                    } else if !attempted {
+                        attempted = true;
+                        Err("模拟服务暂时不可用，请重试".into())
+                    } else {
+                        Ok(())
+                    };
+                    let id = *id;
+                    let sender = answer.downgrade();
+                    let delay = cx
+                        .background_executor()
+                        .timer(std::time::Duration::from_millis(600));
+                    cx.spawn(async move |_, cx| {
+                        delay.await;
+                        if let Some(answer) = sender.upgrade() {
+                            answer.update(cx, |ui, cx| ui.finish_submission(id, reply, cx));
+                        }
+                    })
+                    .detach();
+                }
+                HostEvent::OpenFile { resource_id, line } => {
+                    this.feedback = Some(format!(
+                        "文件定位预览 · {resource_id} · L{}",
+                        line.unwrap_or(1)
+                    ))
+                }
+                HostEvent::Lightbox { resource_id } => {
+                    this.feedback = Some(format!("灯箱事件预览 · {resource_id}"))
+                }
+                _ => return,
+            }
+            cx.notify();
+        })
+        .detach();
+        cx.subscribe(&answer, move |this, answer, event: &UiEvent, cx| {
+            match event {
+                UiEvent::Changed => {
+                    this.feedback = None;
+                }
+                UiEvent::Effect(effect) => {
+                    this.feedback = Some(match effect {
+                        Effect::CopyToClipboard { text } => {
+                            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                            "已复制到剪贴板".into()
+                        }
+                        Effect::OpenUrl { url } => format!("链接预览 · {url}"),
+                        Effect::ToAssistant { message, form, .. } => {
+                            format!("本地预览 · {message} · {} 个表单字段", form.len())
+                        }
+                    });
+                }
+                UiEvent::Query(q) => {
+                    let response = catalog::demo_data(q);
+                    if let Err(err) = answer.update(cx, |ui, cx| ui.resolve(q, response, cx)) {
+                        this.feedback = Some(err.to_string());
+                    }
+                }
+                UiEvent::Error(error) => this.feedback = Some(error.to_string()),
+                UiEvent::Map(_) | UiEvent::Image(_) => {
+                    this.feedback = Some("未配置该媒体服务".into())
+                }
+            }
+            cx.notify();
+        })
+        .detach();
+        self.answers.insert(index, answer);
     }
 
     fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let sample = &mut self.samples[self.selected];
         if let Some(editor) = &self.editor {
             let source = editor.read(cx).value().to_string();
-            if let Err(err) = Runtime::parse(&source).and_then(|ui| ui.render()) {
-                self.feedback = Some(err.to_string());
-                cx.notify();
-                return;
-            }
             if source != sample.source {
                 sample.source = source;
                 self.answers.remove(&self.selected);
@@ -379,6 +456,8 @@ impl Render for Gallery {
                     .text_size(px(13.))
                     .h((window.viewport_size().height - px(180.)).max(px(250.))),
             );
+        } else if self.preparation.is_some() {
+            body = body.child(div().text_color(p.muted).child("正在准备示例…"));
         } else if let Some(answer) = self.answers.get(&self.selected) {
             if matches!(sample.id.as_str(), "sales" | "support") {
                 body = body.child(
@@ -484,7 +563,7 @@ struct Options {
 impl Options {
     fn parse() -> Self {
         let mut options = Self {
-            program: "lake".into(),
+            program: "dashboard".into(),
             dark: false,
             width: 1120.,
             height: 880.,

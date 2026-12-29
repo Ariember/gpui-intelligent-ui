@@ -646,3 +646,462 @@ $show=true"#;
         32
     );
 }
+
+use gpui_intelligent_ui::{
+    AnswerBlock, Capabilities, HostEvent, Palette, PatchError, State, SubmissionState, ViewOptions,
+};
+
+impl Scene {
+    fn host_events(&mut self) -> Rc<RefCell<Vec<HostEvent>>> {
+        let events = Rc::new(RefCell::new(vec![]));
+        let sink = events.clone();
+        self.cx.update(|_, cx| {
+            cx.subscribe(&self.ui, move |_, event: &HostEvent, _| {
+                sink.borrow_mut().push(event.clone())
+            })
+            .detach();
+        });
+        events
+    }
+
+    fn options(&mut self, update: impl FnOnce(&mut ViewOptions)) {
+        self.cx.update(|_, cx| {
+            self.ui.update(cx, |ui, cx| {
+                let mut options = ui.options();
+                update(&mut options);
+                ui.set_options(options, cx).unwrap();
+            })
+        });
+        self.draw();
+    }
+
+    fn patch(&mut self, value: Value) {
+        self.cx.update(|_, cx| {
+            self.ui.update(cx, |ui, cx| {
+                ui.apply_patch(ui.revision(), value.as_object().unwrap().clone(), cx)
+                    .unwrap();
+            })
+        });
+        self.draw();
+    }
+}
+
+const TOOL_FORM: &str = r#"root=Form([Input($who,"","text","Name",{required:true}),Switch($ok,"Ready"),Button("Run",@Submit("export",{source:"report"}),null,null,null,null,!$ok)])
+$ok=false
+$who=""
+$secret="private""#;
+
+#[test]
+fn cloned_runtime_mounts_have_independent_revisions() {
+    let runtime = gpui_intelligent_ui::Runtime::parse("root = Text(\"hello\")").unwrap();
+    let first = IntelligentUi::new(runtime.clone()).unwrap();
+    let second = IntelligentUi::new(runtime).unwrap();
+    assert_ne!(first.revision(), second.revision());
+}
+
+fn allow_submit(ui: IntelligentUi) -> IntelligentUi {
+    ui.with_capabilities(Capabilities {
+        tool_submit: true,
+        ..Default::default()
+    })
+}
+
+#[test]
+fn tool_form_is_gated_validated_and_retry_is_a_distinct_gesture() {
+    let mut disabled = Scene::new(TOOL_FORM, 400.);
+    let events = disabled.host_events();
+    disabled.patch(json!({"ok":true,"who":"Ada"}));
+    disabled.click("root.2");
+    assert!(
+        !events
+            .borrow()
+            .iter()
+            .any(|evt| matches!(evt, HostEvent::Submit { .. }))
+    );
+    assert!(disabled.events.borrow().is_empty());
+
+    let mut scene = Scene::configured(TOOL_FORM, 400., allow_submit);
+    let host = scene.host_events();
+    let requests = || {
+        host.borrow()
+            .iter()
+            .filter_map(|evt| {
+                if let HostEvent::Submit { id, submission } = evt {
+                    assert_eq!(submission.action_id, "export");
+                    assert_eq!(json!(submission.fields), json!({"ok":true,"who":"Ada"}));
+                    assert_eq!(submission.context, Some(json!({"source":"report"})));
+                    Some(*id)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    scene.click("root.2");
+    assert!(scene.events.borrow().is_empty());
+    scene.click("root.1");
+    scene.click("root.2");
+    assert!(
+        matches!(scene.events.borrow().last(),Some(UiEvent::Error(Error::Validation(e))) if e.contains_key("who"))
+    );
+    assert!(requests().is_empty());
+    scene.click("root.0");
+    scene.cx.simulate_input("Ada");
+    scene.draw();
+    scene.click("root.2");
+    let first = requests()[0];
+    scene.click("root.2");
+    scene.click("root.1");
+    assert_eq!(scene.state("ok"), true);
+    assert_eq!(requests(), [first]);
+    disabled.cx.update(|_, cx| {
+        disabled.ui.update(cx, |ui, cx| {
+            assert!(!ui.finish_submission(first, Ok(()), cx));
+        })
+    });
+    scene.cx.update(|_, cx| {
+        scene.ui.update(cx, |ui, cx| {
+            assert_eq!(ui.submission_state(), &SubmissionState::Pending(first));
+            assert!(ui.finish_submission(first, Err("Temporary failure".into()), cx));
+            assert_eq!(
+                ui.submission_state(),
+                &SubmissionState::Failed("Temporary failure".into())
+            );
+        })
+    });
+    scene.draw();
+    assert_eq!(scene.state("who"), "Ada");
+    scene.click("root.2");
+    let second = requests()[1];
+    assert_ne!(first, second);
+    scene.cx.update(|_, cx| {
+        scene.ui.update(cx, |ui, cx| {
+            assert!(!ui.finish_submission(first, Ok(()), cx));
+            assert!(ui.finish_submission(second, Ok(()), cx));
+            assert!(!ui.finish_submission(second, Err("late".into()), cx));
+            assert_eq!(ui.submission_state(), &SubmissionState::Succeeded);
+        })
+    });
+    scene.draw();
+    scene.click("root.2");
+    scene.click("root.1");
+    assert_eq!(scene.state("ok"), true);
+    assert_eq!(requests(), [first, second]);
+    assert!(
+        !scene
+            .events
+            .borrow()
+            .iter()
+            .any(|e| matches!(e, UiEvent::Effect(_)))
+    );
+}
+
+#[test]
+fn appearance_updates_preserve_editing_and_patches_never_echo() {
+    let mut scene = Scene::new(
+        r#"root=Col([Input($text),Checkbox($ok,"Ready"),Button("Ask"),Text($text)])
+$text=""
+$ok=false"#,
+        440.,
+    );
+    let host = scene.host_events();
+    scene.click("root.0");
+    scene.cx.simulate_input("杭州");
+    scene.draw();
+    let height = scene.bounds("root.1").size.height;
+    let before = scene.cx.update(|_, cx| scene.ui.read(cx).revision());
+    scene.options(|o| {
+        o.font_size = 18.;
+        o.language = Language::English;
+        o.palette = Some(Palette::dark());
+        o.scale = 1.3;
+    });
+    scene.draw();
+    assert!(scene.bounds("root.1").size.height > height);
+    assert!(
+        host.borrow()
+            .iter()
+            .any(|e| matches!(e,HostEvent::Resized(s) if s.height>px(0.)))
+    );
+    scene.events.borrow_mut().clear();
+    scene.patch(json!({"ok":true}));
+    assert!(scene.events.borrow().is_empty());
+    scene.cx.simulate_input("西湖");
+    scene.draw();
+    assert_eq!(scene.state("text"), "杭州西湖");
+    scene.cx.update(|_, cx| {
+        scene.ui.update(cx, |ui, cx| {
+            assert_eq!(
+                ui.apply_patch(before, State::new(), cx),
+                Err(PatchError::Stale)
+            );
+            assert!(!ui.summary().contains("西湖"));
+        })
+    });
+    scene.events.borrow_mut().clear();
+    for pending in [false, true] {
+        scene.options(|o| {
+            o.read_only = !pending;
+            o.pending = pending;
+        });
+        scene.click("root.1");
+        scene.click("root.2");
+        assert_eq!(scene.state("ok"), true);
+        assert!(scene.events.borrow().is_empty());
+    }
+    scene.options(|o| {
+        o.pending = false;
+        o.read_only = false;
+    });
+    scene.click("root.1");
+    assert_eq!(scene.state("ok"), false);
+}
+
+#[test]
+fn table_selection_survives_sort_search_filter_paging_and_patches() {
+    let mut scene = Scene::new(
+        r#"root=Table([{key:"name",label:"Name"},{key:"cost",numeric:true,format:"currency"},{key:"status",format:"status",badges:{ok:"success"}}],rows,{searchable:true,filters:[{key:"status",label:"Ready",value:"ok"}],pageSize:2,selectable:"multi"},$ids)
+rows=[{id:"a",name:"Ada",cost:10,status:"ok"},{id:"b",name:"Bob",cost:2,status:"new"},{id:"c",name:"Cam",cost:2,status:"ok"}]
+$ids=[]"#,
+        456.,
+    );
+    scene.click("root.row.a");
+    scene.click("root.sort.1");
+    assert!(scene.bounds("root.row.b").top() < scene.bounds("root.row.c").top());
+    assert!(scene.cx.debug_bounds("root.row.a").is_none());
+    scene.click("root.row.c");
+    scene.click("root.chevron-right");
+    assert!(scene.cx.debug_bounds("root.row.a").is_some());
+    scene.click("root.filter.1");
+    assert!(scene.cx.debug_bounds("root.row.b").is_none());
+    assert_eq!(scene.state("ids"), json!(["a", "c"]));
+    scene.click("root.search");
+    scene.cx.simulate_input("CAM");
+    scene.draw();
+    assert!(scene.cx.debug_bounds("root.row.a").is_none());
+    assert!(scene.cx.debug_bounds("root.row.c").is_some());
+    scene.options(|o| o.language = Language::English);
+    scene.patch(json!({"ids":["b","c"]}));
+    assert!(scene.cx.debug_bounds("root.row.a").is_none());
+    scene.click("root.row.c");
+    assert_eq!(scene.state("ids"), json!(["b"]));
+    assert_eq!(
+        scene
+            .events
+            .borrow()
+            .iter()
+            .filter(|e| matches!(e, UiEvent::Changed))
+            .count(),
+        3
+    );
+}
+
+#[test]
+fn chart_and_single_select_table_share_ids_in_both_directions() {
+    let mut scene = Scene::new(
+        r#"root=Col([Table([{key:"name",label:"Name"}],rows,{selectable:"single"},$id),Chart("column",rows,"name",["sales"],null,false,180,{idKey:"id",unit:"k",target:5,baseline:1,highlight:"a"},$id)])
+rows=[{id:"a",name:"North",sales:3},{id:"b",name:"West",sales:7},{id:"c",name:"East",sales:2}]
+$id=null"#,
+        460.,
+    );
+    scene.click("root.0.row.a");
+    assert!(scene.cx.debug_bounds("root.1.selected.0").is_some());
+    scene.click("root.1.plot");
+    assert_eq!(scene.state("id"), "b");
+    scene.patch(json!({"id":"c"}));
+    assert!(scene.cx.debug_bounds("root.1.selected.2").is_some());
+    scene.options(|o| o.read_only = true);
+    scene.click("root.1.plot");
+    scene.click("root.0.row.a");
+    assert_eq!(scene.state("id"), "c");
+}
+
+#[test]
+fn background_stream_coalesces_and_rebases_without_replacing_the_view() {
+    let app = TestAppContext::single();
+    let block = app.update(|cx| {
+        let b = AnswerBlock::streaming_background("openui", None, Language::English, cx).unwrap();
+        b.update(cx, |b, cx| {
+            b.set_options(
+                ViewOptions {
+                    language: Language::Chinese,
+                    read_only: true,
+                    ..Default::default()
+                },
+                cx,
+            )
+            .unwrap();
+            b.push("root=Col([Input($title),result])\n", cx).unwrap();
+            b.push("$title=\"first\"\n", cx).unwrap();
+        });
+        b
+    });
+    app.run_until_parked();
+    let original = app.update(|cx| {
+        block.update(cx, |b, cx| {
+            let view = b.view().unwrap().clone();
+            assert!(view.read(cx).document().partial);
+            assert!(view.read(cx).options().read_only);
+            b.push("result=Text($title)\n", cx).unwrap();
+            b.apply_patch(
+                b.revision(cx).unwrap(),
+                json!({"title":"updated"}).as_object().unwrap().clone(),
+                cx,
+            )
+            .unwrap();
+            b.finish(cx).unwrap();
+            assert!(b.finish(cx).is_err());
+            view
+        })
+    });
+    app.run_until_parked();
+    app.read(|cx| {
+        assert_eq!(
+            block.read(cx).view().unwrap().entity_id(),
+            original.entity_id()
+        );
+        let ui = original.read(cx);
+        assert!(!ui.document().partial);
+        assert_eq!(
+            ui.document().root.nodes(0).last().unwrap().text(0),
+            "updated"
+        );
+        assert_eq!(ui.options().language, Language::Chinese);
+    });
+    let bad = app.update(|cx| {
+        let b = AnswerBlock::streaming_background("oui", None, Language::English, cx).unwrap();
+        b.update(cx, |b, cx| {
+            b.push("root=Button(\"Ask\")\nlate=Text(", cx).unwrap();
+            b.finish(cx).unwrap();
+        });
+        b
+    });
+    app.run_until_parked();
+    app.read(|cx| {
+        assert!(bad.read(cx).view().is_none());
+        assert!(matches!(
+            bad.read(cx).error(),
+            Some(Error::Syntax { line: 2, .. })
+        ));
+    });
+}
+
+#[test]
+fn previews_disable_submissions_links_and_background_requests_until_finished() {
+    let src = r#"root=Form([Button("Go",@Submit("run")),Button("Send"),Link("Site","https://example.com"),Image("https://example.com/image.png","Demo"),Text(q)])
+q=Query("read",{},"waiting")
+"#;
+    let mut stream = gpui_intelligent_ui::Stream::default();
+    stream.push(src).unwrap();
+    let rt = gpui_intelligent_ui::Runtime::new(stream.preview().unwrap()).unwrap();
+    let mut scene = Scene::configured("root=Text(1)", 470., |_| {
+        allow_submit(IntelligentUi::new(rt).unwrap()).with_image_requests(true)
+    });
+    let host = scene.host_events();
+    for key in ["root.0", "root.1", "root.2"] {
+        scene.click(key);
+    }
+    assert!(scene.events.borrow().is_empty());
+    assert!(
+        !host
+            .borrow()
+            .iter()
+            .any(|e| matches!(e, HostEvent::Submit { .. }))
+    );
+    scene.cx.update(|_, cx| {
+        scene.ui.update(cx, |ui, cx| {
+            ui.update_program(stream.finish().unwrap(), cx).unwrap()
+        })
+    });
+    scene.draw();
+    assert!(
+        scene
+            .events
+            .borrow()
+            .iter()
+            .any(|e| matches!(e, UiEvent::Query(_)))
+    );
+    assert!(
+        scene
+            .events
+            .borrow()
+            .iter()
+            .any(|e| matches!(e, UiEvent::Image(_)))
+    );
+    scene.click("root.0");
+    assert!(
+        host.borrow()
+            .iter()
+            .any(|e| matches!(e, HostEvent::Submit { .. }))
+    );
+}
+
+#[test]
+fn conditional_inputs_and_controls_only_change_enabled_bindings() {
+    let mut scene = Scene::new(
+        r#"root=Col([Tabs($mode,[{label:"Team",value:"team"},"Solo"]),Switch($edit,"Edit"),Disabled(!$edit,[CheckboxGroup($channels,["email","chat"],"Delivery")]),$mode=="team"?Button("Team"):null])
+$mode="Solo"
+$edit=false
+$channels=[]"#,
+        330.,
+    );
+    assert!(scene.cx.debug_bounds("root.3").is_none());
+    scene.click("root.2.0.0");
+    assert_eq!(scene.state("channels"), json!([]));
+    scene.click("root.0.0");
+    assert_eq!(scene.state("mode"), "team");
+    assert!(scene.cx.debug_bounds("root.3").is_some());
+    scene.click("root.1");
+    scene.click("root.2.0.0");
+    scene.click("root.2.0.1");
+    scene.click("root.2.0.0");
+    assert_eq!(scene.state("channels"), json!(["chat"]));
+}
+
+#[test]
+fn opaque_resources_never_generate_url_requests_and_require_opt_in_for_gestures() {
+    use std::sync::Arc;
+    let source = r#"root=Col([Gallery(images,100),ImageCompare(images,120),FileLink("View file","item",7)])
+images=[{id:"a",caption:"Bridge"},{id:"b",caption:"Bay"}]"#;
+    let image = Arc::new(gpui::Image::from_bytes(
+        gpui::ImageFormat::Svg,
+        include_bytes!("../examples/gallery/art/bridge.svg").to_vec(),
+    ));
+    let mut scene = Scene::configured(source, 450., |ui| {
+        ui.with_image_requests(true)
+            .with_resource("a", image)
+            .unwrap()
+    });
+    let host = scene.host_events();
+    assert!(scene.cx.debug_bounds("root.0.image.0").is_none());
+    scene.cx.update(|_, cx| {
+        scene.ui.update(cx, |ui, cx| {
+            ui.set_capabilities(
+                Capabilities {
+                    resources: true,
+                    lightbox: true,
+                    file_links: true,
+                    ..Default::default()
+                },
+                cx,
+            );
+            ui.set_resource("b", Err("Unavailable".into()), cx).unwrap();
+        })
+    });
+    scene.draw();
+    assert!(scene.cx.debug_bounds("root.0.image.1").is_none());
+    scene.click("root.1.mode.1");
+    scene.click("root.1.image.0");
+    scene.click("root.2");
+    assert!(
+        host.borrow()
+            .iter()
+            .any(|e| matches!(e,HostEvent::Lightbox{resource_id} if resource_id=="a"))
+    );
+    assert!(
+        host.borrow().iter().any(
+            |e| matches!(e,HostEvent::OpenFile{resource_id,line:Some(7)} if resource_id=="item")
+        )
+    );
+    assert!(scene.events.borrow().is_empty());
+}

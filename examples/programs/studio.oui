@@ -1,0 +1,12 @@
+root = Col([Title("Print studio", "xl"), Caption("Plan a small run of exhibition prints."), choices, Grid([checks,tasks],2,245,3), request], 4)
+$stock = "Matte"
+$qty = 20
+$proof = true
+$pickup = false
+$delivery = "Collect"
+$draft = "Please confirm the proof before printing."
+choices = Grid([Card([Title("Matte"),Caption("Soft finish for text and line work"),Text("$3 per print")]),Card([Title("Gloss"),Caption("High contrast for photographs"),Text("$5 per print")])],2,205,3)
+checks = Card([Label("Preflight"),List([ListItem("Resolution","300 dpi · passed"),ListItem("Colour profile","CMYK · passed")],"bullet")],"soft")
+tasks = Card([Label("To do"),Checkbox($proof,"Check the proof",true),Checkbox($pickup,"Book a pickup slot",true),Caption($proof && $pickup ? "Ready for pickup" : "Tasks remaining")],"soft")
+request = Form([RadioGroup($stock,["Matte","Gloss"],"Which stock?","pills"),Slider($qty,10,100,5,"Prints"),SegmentedControl($delivery,["Collect","Ship"]),Title("Estimate  " + @Format(total,"currency"),"lg"),TextArea($draft,"Message draft","Add a note",3,{required:true}),Button("Review request",@ToAssistant("Review my print request",{total:total}))])
+total = $qty * ($stock == "Gloss" ? 5 : 3) + ($delivery == "Ship" ? 12 : 0)

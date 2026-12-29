@@ -1,3 +1,4 @@
+mod axes;
 mod data;
 use super::{paint::Paint, *};
 use gpui::canvas;
@@ -15,6 +16,13 @@ struct Chart {
     categories: Vec<String>,
     x: Vec<f64>,
     series: Vec<Series>,
+    ids: Vec<String>,
+    selected: Option<usize>,
+    highlight: Option<usize>,
+    radii: Vec<f32>,
+    unit: String,
+    baseline: Option<f64>,
+    target: Option<f64>,
     stacked: bool,
     percent: bool,
     p: Palette,
@@ -68,6 +76,28 @@ fn limits(min: f64, max: f64) -> (f64, f64) {
 }
 
 impl Chart {
+    fn amount(&self, value: f64) -> String {
+        format!("{}{}", compact(value), self.unit)
+    }
+
+    fn marked(&self, i: usize) -> bool {
+        self.selected == Some(i) || self.highlight == Some(i)
+    }
+
+    fn slice_at(&self, width: f32, height: f32, x: f32, y: f32) -> Option<usize> {
+        let r = width.min(height) * 0.5 - 4.;
+        let inner = if self.kind == "donut" { r * 0.64 } else { 0. };
+        let (dx, dy) = (x - width * 0.5, y - height * 0.5);
+        if !(inner..=r).contains(&dx.hypot(dy)) {
+            return None;
+        }
+        let value = ((dy.atan2(dx) + FRAC_PI_2).rem_euclid(TAU) / TAU) as f64 * self.total();
+        let mut sum = 0.;
+        self.slices().find_map(|(i, _, v)| {
+            sum += v;
+            (value < sum).then_some(i)
+        })
+    }
     fn is_round(&self) -> bool {
         matches!(self.kind.as_str(), "pie" | "donut")
     }
@@ -102,19 +132,22 @@ impl Chart {
         }
         let inner = if self.kind == "donut" { r * 0.64 } else { 0. };
         let mouse = pen.window.mouse_position() - pen.bounds.origin;
-        let dx = mouse.x.as_f32() - x;
         let dy = mouse.y.as_f32() - y;
-        let polar = (dy.atan2(dx) + FRAC_PI_2).rem_euclid(TAU) - FRAC_PI_2;
-        let inside = (inner..=r).contains(&dx.hypot(dy));
+        let hover = self.slice_at(
+            pen.width(),
+            pen.height(),
+            mouse.x.as_f32(),
+            mouse.y.as_f32(),
+        );
         let mut info = None;
         let mut start = -FRAC_PI_2;
         for (i, name, v) in self.slices() {
             let angle = (v / total) as f32 * TAU;
-            let over = inside && (start..start + angle).contains(&polar);
+            let over = hover == Some(i);
             if over {
                 info = Some((name, v));
             }
-            let r = if over { r + 3. } else { r };
+            let r = if over || self.marked(i) { r + 3. } else { r };
             let gap = (angle * 0.1).min(0.013);
             let count = ((angle * 24.).ceil() as usize).clamp(3, 160);
             let arc = |j: usize, r: f32| {
@@ -127,11 +160,21 @@ impl Chart {
             } else {
                 points.push((x, y));
             }
-            pen.poly(&points, self.p.chart[i % 6], 0., true);
+            let color = self.p.chart[i % 6];
+            pen.poly(
+                &points,
+                if self.selected.is_some() && !self.marked(i) {
+                    color.opacity(0.48)
+                } else {
+                    color
+                },
+                0.,
+                true,
+            );
             start += angle;
         }
         if inner > 20. {
-            let sum = compact(total);
+            let sum = self.amount(total);
             pen.text(
                 &sum,
                 (x, y),
@@ -158,7 +201,7 @@ impl Chart {
                 0.,
                 FontWeight::NORMAL,
             );
-            let amount = format!("{}   {:.1}%", compact(value), 100. * value / total);
+            let amount = format!("{}   {:.1}%", self.amount(value), 100. * value / total);
             pen.text(
                 &amount,
                 (left + 10., top + 32.),
@@ -187,212 +230,11 @@ impl Chart {
             lo = lo.min(neg);
             hi = hi.max(pos);
         }
+        for v in [self.baseline, self.target].into_iter().flatten() {
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
         if lo == hi { (0., 1.) } else { limits(lo, hi) }
-    }
-
-    fn axes(&self, pen: &mut Paint<'_>) {
-        let p = self.p;
-        let (left, top) = (49f32, 12f32);
-        let (w, h) = (pen.width() - left - 12., pen.height() - top - 27.);
-        if w < 8. || h < 8. {
-            return;
-        }
-        let (min, max) = self.y_range();
-        if !min.is_finite() || !max.is_finite() || max <= min {
-            return;
-        }
-        let y = |v: f64| top + h * (1. - ((v - min) / (max - min)) as f32);
-        for i in 0..=4 {
-            let value = min + (max - min) * i as f64 / 4.;
-            let yy = y(value);
-            pen.rect(left, yy, w, 1., 0., p.border.opacity(0.8));
-            pen.text(
-                &compact(value),
-                (left - 8., yy),
-                11.,
-                p.faint,
-                1.,
-                FontWeight::NORMAL,
-            );
-        }
-        let count = self.categories.len();
-        let band = w / count as f32;
-        let scatter = self.kind == "scatter";
-        let bar = self.kind == "bar";
-        let x_range = limits(
-            self.x.iter().copied().reduce(f64::min).unwrap_or(0.),
-            self.x.iter().copied().reduce(f64::max).unwrap_or(1.),
-        );
-        let x = |i: usize| {
-            if scatter {
-                left + w * ((self.x[i] - x_range.0) / (x_range.1 - x_range.0)) as f32
-            } else if bar || count == 1 {
-                left + band * (i as f32 + 0.5)
-            } else {
-                left + w * i as f32 / (count - 1) as f32
-            }
-        };
-        let labels = (w / 66.).floor().max(2.) as usize;
-        if scatter {
-            for i in 0..=labels {
-                let t = i as f64 / labels as f64;
-                let v = x_range.0 + (x_range.1 - x_range.0) * t;
-                pen.text(
-                    &compact(v),
-                    (left + w * t as f32, top + h + 16.),
-                    11.,
-                    p.muted,
-                    t as f32,
-                    FontWeight::NORMAL,
-                );
-            }
-        } else {
-            let step = count.div_ceil(labels).max(1);
-            for i in (0..count).step_by(step) {
-                let anchor = if bar {
-                    0.5
-                } else if i == 0 {
-                    0.
-                } else if i + 1 == count {
-                    1.
-                } else {
-                    0.5
-                };
-                let s = shorten(
-                    &self.categories[i],
-                    (w / labels.min(count) as f32 / 6.5).max(3.) as usize,
-                );
-                pen.text(
-                    &s,
-                    (x(i), top + h + 16.),
-                    11.,
-                    p.muted,
-                    anchor,
-                    FontWeight::NORMAL,
-                );
-            }
-        }
-        let mut pos = vec![0.; count];
-        let mut neg = pos.clone();
-        for (j, series) in self.series.iter().enumerate() {
-            let c = p.chart[series.slot % 6];
-            let mut path = Vec::new();
-            let mut floor = Vec::new();
-            for (i, item) in series.values.iter().enumerate() {
-                let Some(value) = *item else {
-                    continue;
-                };
-                let stack = if value >= 0. {
-                    &mut pos[i]
-                } else {
-                    &mut neg[i]
-                };
-                let start = if self.stacked { *stack } else { 0. };
-                *stack += value;
-                let (xx, yy) = (x(i), y(value + start));
-                if !xx.is_finite() || !yy.is_finite() {
-                    continue;
-                }
-                if bar {
-                    let group = (band * 0.72).min(92.);
-                    let columns = if self.stacked { 1 } else { self.series.len() };
-                    let col = if self.stacked { 0 } else { j };
-                    let width = group / columns as f32;
-                    let low = y(start);
-                    pen.rect(
-                        xx - group / 2. + width * col as f32,
-                        yy.min(low),
-                        (width - 1.).max(0.6),
-                        (low - yy).abs(),
-                        3.,
-                        c,
-                    );
-                } else if scatter {
-                    pen.dot(xx, yy, 4.5, c.opacity(0.85));
-                } else {
-                    path.push((xx, yy));
-                    floor.push((xx, y(start)));
-                }
-            }
-            if self.kind == "area" {
-                let mut fill = path.clone();
-                fill.extend(floor.into_iter().rev());
-                pen.poly(
-                    &fill,
-                    c.opacity(if self.stacked { 0.45 } else { 0.17 }),
-                    0.,
-                    true,
-                );
-            }
-            pen.poly(&path, c, 2.3, false);
-            if count <= 16 {
-                for (x, y) in path {
-                    pen.dot(x, y, 3., c);
-                }
-            }
-        }
-        let mouse = pen.window.mouse_position() - pen.bounds.origin;
-        if !(left..=left + w).contains(&mouse.x.as_f32())
-            || !(top..=top + h).contains(&mouse.y.as_f32())
-        {
-            return;
-        }
-        let distance = |i: usize| {
-            let dx = (x(i) - mouse.x.as_f32()).abs();
-            if scatter {
-                self.series
-                    .iter()
-                    .filter_map(|s| s.values[i])
-                    .map(|v| dx.hypot(y(v) - mouse.y.as_f32()))
-                    .fold(f32::INFINITY, f32::min)
-            } else {
-                dx
-            }
-        };
-        let nearest = (0..count)
-            .min_by(|&a, &b| distance(a).total_cmp(&distance(b)))
-            .unwrap_or(0);
-        let xx = x(nearest);
-        if !xx.is_finite() {
-            return;
-        }
-        pen.rect(xx, top, 1., h, 0., p.muted.opacity(0.6));
-        let box_w = 166f32.min(w + left - 4.);
-        let box_h = 30. + self.series.len().min(6) as f32 * 18.;
-        let bx = if xx + box_w + 8. < pen.width() {
-            xx + 8.
-        } else {
-            (xx - box_w - 8.).max(2.)
-        };
-        pen.rect(bx, top, box_w, box_h, 8., p.ink.opacity(0.94));
-        pen.text(
-            &shorten(&self.categories[nearest], 20),
-            (bx + 10., top + 14.),
-            12.,
-            p.canvas,
-            0.,
-            FontWeight::SEMIBOLD,
-        );
-        for (j, s) in self.series.iter().take(6).enumerate() {
-            let y = top + 33. + j as f32 * 18.;
-            pen.dot(bx + 12., y, 3., p.chart[s.slot % 6]);
-            pen.text(
-                &shorten(&s.name, 12),
-                (bx + 21., y),
-                11.,
-                p.canvas,
-                0.,
-                FontWeight::NORMAL,
-            );
-            pen.text(
-                &s.values[nearest].map(compact).unwrap_or_else(|| "—".into()),
-                (bx + box_w - 9., y),
-                11.,
-                p.canvas,
-                1.,
-                FontWeight::SEMIBOLD,
-            );
-        }
     }
 }
 
@@ -449,9 +291,26 @@ impl Frame<'_, '_> {
                 let amount = if chart.percent {
                     format!("{:.1}%", 100. * value / total)
                 } else {
-                    compact(value)
+                    chart.amount(value)
                 };
-                legend = legend.child(entry(i, format!("{title}  {amount}"), true));
+                let tag = entry(i, format!("{title}  {amount}"), true);
+                if let Some(binding) = &n.binding {
+                    let id = chart.ids[i].clone();
+                    let binding = binding.clone();
+                    legend = legend.child(
+                        self.clickable(
+                            tag,
+                            &format!("{key}.slice.{i}"),
+                            title,
+                            move |ui, _, cx| {
+                                ui.select_value(&binding, &id, false, cx);
+                            },
+                        )
+                        .aria_selected(chart.selected == Some(i)),
+                    );
+                } else {
+                    legend = legend.child(tag);
+                }
             }
         } else {
             let id = |s: &Series| format!("{key}.hide.{}", s.name);
@@ -459,7 +318,12 @@ impl Frame<'_, '_> {
             let count = chart.series.iter().filter(|s| visible(s)).count();
             for series in &chart.series {
                 let show = visible(series) || count == 0;
-                let tag = entry(series.slot, series.name.clone(), show);
+                let name = if chart.unit.is_empty() {
+                    series.name.clone()
+                } else {
+                    format!("{} ({})", series.name, chart.unit)
+                };
+                let tag = entry(series.slot, name, show);
                 if chart.series.len() < 2 {
                     legend = legend.child(tag);
                     continue;
@@ -486,34 +350,133 @@ impl Frame<'_, '_> {
                     self.ui.expanded.remove(&id(s));
                 }
             }
+            for (name, value, ink) in [
+                (self.lang.pick("Baseline", "基线"), chart.baseline, p.muted),
+                (self.lang.pick("Target", "目标"), chart.target, p.warning),
+            ] {
+                if let Some(v) = value {
+                    legend = legend.child(
+                        row()
+                            .gap_1()
+                            .child(div().w(px(14.)).h(px(2.)).bg(ink))
+                            .child(label(format!("{name} {}", chart.amount(v)), 12., ink)),
+                    );
+                }
+            }
         }
+        if let Some(i) = chart.selected {
+            legend = legend.child(
+                label(chart.categories[i].clone(), 12., p.info)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .px_2()
+                    .py_1()
+                    .bg(p.info.opacity(0.1))
+                    .rounded_md()
+                    .debug_selector(|| format!("{key}.selected.{i}")),
+            );
+        }
+        let chart = Rc::new(chart);
+        let paint_chart = chart.clone();
+        let region = Rc::new(std::cell::Cell::new(None));
+        let measured = region.clone();
         let plot = canvas(
-            |_, _, _| (),
+            move |bounds, _, _| measured.set(Some(bounds)),
             move |bounds, _, window, cx| {
                 let mut pen = Paint { bounds, window, cx };
                 if round {
-                    chart.round(&mut pen);
+                    paint_chart.round(&mut pen);
                 } else {
-                    chart.axes(&mut pen);
+                    paint_chart.axes(&mut pen);
                 }
             },
         )
         .size_full();
+        let mut surface = div()
+            .id(SharedString::from(key.to_owned()))
+            .debug_selector(|| format!("{key}.plot"))
+            .relative()
+            .overflow_hidden()
+            .w_full()
+            .h(px(height))
+            .on_mouse_move(|_, window, _| window.refresh())
+            .on_hover(|_, window, _| window.refresh())
+            .child(plot);
+        if let Some(binding) = &n.binding
+            && !self.locked()
+        {
+            let rev = self.ui.revision();
+            let field = binding.clone();
+            let mouse = chart.clone();
+            let keyboard = binding.clone();
+            surface = surface
+                .tab_index(0)
+                .cursor_pointer()
+                .role(Role::Button)
+                .aria_label(self.lang.pick("Select data point", "选择数据点"))
+                .focus_visible(|s| s.bg(p.info.opacity(0.08)))
+                .on_click(
+                    self.cx
+                        .listener(move |ui, event: &gpui::ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            if ui.locked() || ui.revision() != rev {
+                                return;
+                            }
+                            let index = if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                                mouse.adjacent(false)
+                            } else {
+                                let Some(bounds) = region.get() else { return };
+                                let point = event.position() - bounds.origin;
+                                mouse.hit(
+                                    bounds.size.width.as_f32(),
+                                    bounds.size.height.as_f32(),
+                                    point.x.as_f32(),
+                                    point.y.as_f32(),
+                                )
+                            };
+                            if let Some(i) = index {
+                                ui.select_value(&field, &mouse.ids[i], false, cx);
+                            }
+                        }),
+                )
+                .on_key_down(
+                    self.cx
+                        .listener(move |ui, event: &gpui::KeyDownEvent, _, cx| {
+                            if ui.locked() || ui.revision() != rev {
+                                return;
+                            }
+                            let back = match event.keystroke.key.as_str() {
+                                "left" | "up" => true,
+                                "right" | "down" => false,
+                                _ => return,
+                            };
+                            cx.stop_propagation();
+                            if let Some(i) = chart.adjacent(back) {
+                                ui.select_value(&keyboard, &chart.ids[i], false, cx);
+                            }
+                        }),
+                );
+        }
         col()
             .gap_2()
             .w_full()
-            .child(
-                div()
-                    .id(SharedString::from(key.to_owned()))
-                    .relative()
-                    .overflow_hidden()
-                    .w_full()
-                    .h(px(height))
-                    .on_mouse_move(|_, window, _| window.refresh())
-                    .on_hover(|_, window, _| window.refresh())
-                    .child(plot),
-            )
+            .child(surface)
             .child(legend)
             .into_any_element()
+    }
+}
+
+impl Chart {
+    fn adjacent(&self, back: bool) -> Option<usize> {
+        let len = self.ids.len();
+        let start = self.selected.unwrap_or(if back { 0 } else { len - 1 });
+        (1..=len)
+            .map(|step| {
+                if back {
+                    (start + len - step) % len
+                } else {
+                    (start + step) % len
+                }
+            })
+            .find(|&i| self.has_point(i))
     }
 }

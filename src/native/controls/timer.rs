@@ -8,6 +8,11 @@ pub(in crate::native) struct Countdown {
 }
 
 impl IntelligentUi {
+    pub(in crate::native) fn pause_timers(&mut self) {
+        for timer in self.timers.values_mut() {
+            timer.task = None;
+        }
+    }
     fn toggle_countdown(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(timer) = self.timers.get_mut(key) else {
             return;
@@ -25,6 +30,9 @@ impl IntelligentUi {
                 executor.timer(Duration::from_secs(1)).await;
                 let left = initial.saturating_sub(executor.now().duration_since(start).as_secs());
                 let keep = weak.update(cx, |this, cx| {
+                    if this.locked() {
+                        return false;
+                    }
                     let Some(timer) = this.timers.get_mut(&key) else {
                         return false;
                     };
@@ -49,6 +57,7 @@ impl Frame<'_, '_> {
         self.active_timers.insert(binding.to_owned());
         let p = self.p;
         let seconds = n.number(0, 0.).max(0.).round() as u64;
+        let disabled = self.locked();
         let timer = self
             .ui
             .timers
@@ -58,6 +67,9 @@ impl Frame<'_, '_> {
                 current: seconds,
                 task: None,
             });
+        if disabled {
+            timer.task = None;
+        }
         if timer.current != seconds {
             timer.task = None;
             timer.current = seconds;

@@ -61,3 +61,131 @@ fn prompts_match_enabled_capabilities() {
     assert!(!text.contains("Do not emit HTML, scripts or external media."));
     assert!(PromptOptions::default().tool("bad\nname", "items").is_err());
 }
+
+#[test]
+fn short_and_full_prompts_match_the_machine_manifest() {
+    use gpui_intelligent_ui::Capabilities;
+    let offline = PromptOptions::default();
+    let manifest = offline.manifest();
+    assert_eq!(manifest["functions"].as_array().unwrap().len(), 73);
+    assert!(offline.compact().len() < offline.fenced().len() / 4);
+    for name in [
+        "Metric",
+        "Progress",
+        "Tabs",
+        "Switch",
+        "CheckboxGroup",
+        "Steps",
+        "Timeline",
+        "Callout",
+        "KeyValue",
+        "Disabled",
+        "Table",
+        "Chart",
+    ] {
+        assert!(
+            manifest["components"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(name))
+        );
+        for text in [offline.compact(), offline.fenced(), offline.standalone()] {
+            assert!(text.contains(&format!("{name}(")), "{name}");
+        }
+    }
+    for feature in [
+        "@Submit",
+        "Image",
+        "SearchImage",
+        "Map",
+        "MapMarker",
+        "YouTube",
+        "Gallery",
+        "ImageCompare",
+        "FileLink",
+        "HtmlView",
+        "Query",
+        "lightbox",
+    ] {
+        assert!(!manifest.to_string().contains(&format!("\"{feature}\"")));
+        assert!(
+            !offline.fenced().contains(&format!("{feature}(")),
+            "{feature}"
+        );
+        assert!(
+            !offline.compact().contains(&format!("{feature}(")),
+            "{feature}"
+        );
+    }
+    let caps = Capabilities {
+        tool_submit: true,
+        resources: true,
+        lightbox: true,
+        file_links: true,
+    };
+    let prompt = offline.for_host(caps);
+    let enabled = prompt.manifest();
+    assert_eq!(enabled["lightbox"], true);
+    assert!(
+        enabled["actions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("@Submit"))
+    );
+    for name in ["Gallery", "ImageCompare", "FileLink"] {
+        assert!(
+            enabled["components"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(name))
+        );
+    }
+    for text in [prompt.compact(), prompt.standalone(), prompt.fenced()] {
+        assert!(
+            text.contains("@Submit(")
+                && text.contains("Gallery(")
+                && text.contains("ImageCompare(")
+        );
+        assert!(text.contains("FileLink(") && text.contains("lightbox"));
+        assert!(!text.contains("Image(src:") && !text.contains("Query("));
+    }
+    let inert = offline.for_host(Capabilities {
+        lightbox: true,
+        ..Default::default()
+    });
+    assert_eq!(inert.manifest(), manifest);
+    assert_eq!(inert.compact(), offline.compact());
+}
+
+#[test]
+fn data_tools_are_independent_of_submission_and_host_assets() {
+    let opts = PromptOptions {
+        map: true,
+        search_image: true,
+        ..Default::default()
+    }
+    .tool("inventory", "{sku: string}")
+    .unwrap();
+    let manifest = opts.manifest();
+    assert_eq!(manifest["Query"][0]["name"], "inventory");
+    assert!(
+        manifest["components"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("MapMarker"))
+    );
+    assert!(
+        manifest["components"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("SearchImage"))
+    );
+    assert!(
+        !manifest["components"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("Image"))
+    );
+    assert!(!opts.compact().contains("Gallery("));
+    assert!(!opts.fenced().contains("@Submit("));
+}

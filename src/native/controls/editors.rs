@@ -20,6 +20,16 @@ enum Widget {
     Slider(Entity<SliderState>),
 }
 
+impl Field {
+    pub(in crate::native) fn composing(&self, cx: &App) -> bool {
+        match &self.widget {
+            Widget::Input(state) => state.read(cx).is_composing(),
+            Widget::Area(state) => state.read(cx).is_composing(),
+            Widget::Slider(_) => false,
+        }
+    }
+}
+
 impl IntelligentUi {
     fn edited(
         &mut self,
@@ -29,6 +39,9 @@ impl IntelligentUi {
         numeric: bool,
         cx: &mut Context<Self>,
     ) {
+        if self.locked() || self.fields.get(id).is_none_or(|f| f.composing(cx)) {
+            return;
+        }
         let mut invalid = false;
         let value = if numeric {
             if text.trim().is_empty() {
@@ -131,13 +144,13 @@ impl Frame<'_, '_> {
                 },
             );
         }
+        let disabled = self.locked();
         let field = self.ui.fields.get_mut(&id).unwrap();
         let changed = &field.model != value;
         if changed {
             field.invalid_number = false;
         }
         field.model = value.clone();
-        let disabled = self.ui.document.partial;
         let mut outer = col()
             .debug_selector(|| key.to_owned())
             .gap(px(6.))
@@ -252,7 +265,7 @@ impl Frame<'_, '_> {
                 div().w_full().debug_selector(|| key.to_owned()).child(
                     Slider::new(state)
                         .accessibility_label(title)
-                        .disabled(self.ui.document.partial)
+                        .disabled(self.locked())
                         .bg(p.ink),
                 ),
             );
@@ -272,5 +285,91 @@ impl Frame<'_, '_> {
             outer = outer.child(ticks);
         }
         outer.into_any_element()
+    }
+}
+
+#[cfg(all(test, feature = "visual-tests", debug_assertions))]
+mod tests {
+    use super::*;
+    use crate::{Capabilities, PatchError};
+    use gpui::{EntityInputHandler, TestAppContext, VisualTestContext, size};
+    use gpui_component::Root;
+
+    #[test]
+    fn marked_text_blocks_patches_and_both_submission_paths_until_commit() {
+        let mut app = TestAppContext::single();
+        app.update(gpui_component::init);
+        let handle = app.open_window(size(px(400.), px(360.)), |window, cx| {
+            let ui = cx.new(|_| {
+                IntelligentUi::parse(
+                    r#"root=Form([Input($x),Button("Run",@Submit("test")),Button("Ask")])
+$x="""#,
+                )
+                .unwrap()
+                .with_capabilities(Capabilities {
+                    tool_submit: true,
+                    ..Default::default()
+                })
+            });
+            Root::new(ui, window, cx)
+        });
+        let view = app.read(|cx| {
+            handle
+                .read(cx)
+                .unwrap()
+                .view()
+                .clone()
+                .downcast::<IntelligentUi>()
+                .unwrap()
+        });
+        let mut scene = VisualTestContext::from_window(handle.into(), &app);
+        scene.update(|w, cx| w.draw(cx).clear(cx));
+        let effects = std::rc::Rc::new(std::cell::Cell::new(0));
+        let sink = effects.clone();
+        scene.update(|window, cx| {
+            cx.subscribe(&view, move |_, event: &UiEvent, _| {
+                if matches!(event, UiEvent::Effect(_)) {
+                    sink.set(sink.get() + 1);
+                }
+            })
+            .detach();
+            let Widget::Input(state) = &view.read(cx).fields.values().next().unwrap().widget else {
+                panic!()
+            };
+            let state = state.clone();
+            state.update(cx, |input, cx| {
+                input.replace_and_mark_text_in_range(None, "ni", None, window, cx)
+            });
+            view.update(cx, |ui, cx| {
+                assert!(ui.composing(cx));
+                let fields = serde_json::json!({"x":"remote"})
+                    .as_object()
+                    .unwrap()
+                    .clone();
+                assert_eq!(
+                    ui.apply_patch(ui.revision(), fields, cx),
+                    Err(PatchError::Composing)
+                );
+                let form = ui.document.root.clone();
+                for button in form.nodes(0).skip(1) {
+                    ui.activate(button, Some(&form), cx);
+                }
+                assert_eq!(ui.submission, SubmissionState::Idle);
+                assert_eq!(ui.runtime.state()["x"], "");
+            });
+            state.update(cx, |input, cx| {
+                input.replace_text_in_range(None, "你", window, cx)
+            });
+        });
+        scene.run_until_parked();
+        assert_eq!(effects.get(), 0);
+        scene.update(|_, cx| {
+            view.update(cx, |ui, cx| {
+                assert_eq!(ui.runtime.state()["x"], "你");
+                let form = ui.document.root.clone();
+                ui.activate(form.nodes(0).nth(1).unwrap(), Some(&form), cx);
+                assert!(matches!(ui.submission, SubmissionState::Pending(_)));
+            })
+        });
     }
 }

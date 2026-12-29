@@ -26,12 +26,18 @@ impl Frame<'_, '_> {
             C::Input | C::TextArea => self.editor(n, key, &binding),
             C::Slider => self.slider(n, key, &binding),
             C::Timer => self.timer(n, key, &binding),
-            C::Checkbox => self.checkbox(n, key, &binding),
-            C::RadioGroup | C::SegmentedControl | C::Select => self.options(n, key, &binding),
+            C::Checkbox | C::Switch => self.checkbox(n, key, &binding),
+            C::RadioGroup | C::SegmentedControl | C::Select | C::Tabs | C::CheckboxGroup => {
+                self.options(n, key, &binding)
+            }
             C::DatePicker => self.calendar(n, key, &binding),
             _ => unreachable!(),
         };
-        if let Some(error) = self.ui.errors.get(&binding) {
+        self.field_error(&binding, control)
+    }
+
+    pub(super) fn field_error(&self, binding: &str, control: AnyElement) -> AnyElement {
+        if let Some(error) = self.ui.errors.get(binding) {
             let text = if self.lang == Language::Chinese {
                 validation_text(error)
             } else {
@@ -49,12 +55,17 @@ impl Frame<'_, '_> {
     fn action(&mut self, n: &Node, key: &str) -> AnyElement {
         let p = self.p;
         let icon_only = n.kind == C::IconButton;
-        let title = if icon_only && !n.string(2).is_empty() {
+        let submit = matches!(n.arg(1), Arg::Action(action) if action.is_submission());
+        let title = if submit && matches!(self.ui.submission, SubmissionState::Failed(_)) {
+            format!("{} · {}", self.lang.pick("Retry", "重试"), n.text(0))
+        } else if icon_only && !n.string(2).is_empty() {
             n.text(2)
         } else {
             n.text(0)
         };
-        let disabled = (n.kind == C::Button && n.bool(6))
+        let disabled = (submit
+            && (!self.ui.capabilities.tool_submit || self.form.is_none() || n.kind != C::Button))
+            || (n.kind == C::Button && n.bool(6))
             || (n.kind != C::Button && !matches!(n.arg(1), Arg::Action(_)));
         let base = if n.kind == C::Pressable {
             let selected = n.bool(2);
@@ -99,9 +110,9 @@ impl Frame<'_, '_> {
                 .border_color(border)
                 .bg(bg)
                 .text_color(fg)
-                .text_size(px(font))
+                .text_size(super::font(font))
                 .font_weight(FontWeight::MEDIUM)
-                .line_height(px(font + 5.));
+                .line_height(super::font(font + 5.));
             if icon_only {
                 btn = btn
                     .size(px(h))
@@ -120,7 +131,10 @@ impl Frame<'_, '_> {
             btn
         };
         if disabled {
-            return base.opacity(0.45).into_any_element();
+            return base
+                .debug_selector(|| key.to_owned())
+                .opacity(0.45)
+                .into_any_element();
         }
         let form = self.form.clone();
         let node = n.clone();
@@ -137,14 +151,27 @@ impl Frame<'_, '_> {
     fn checkbox(&self, n: &Node, key: &str, binding: &str) -> AnyElement {
         let p = self.p;
         let checked = n.bool(0);
-        let mark = row()
-            .size(px(18.))
-            .justify_center()
-            .flex_shrink_0()
-            .border_1()
-            .rounded(px(5.))
-            .border_color(if checked { p.ink } else { p.faint })
-            .when(checked, |v| v.bg(p.ink).child(icon("check", 14., p.canvas)));
+        let switch = n.kind == C::Switch;
+        let mark = if switch {
+            row()
+                .w(px(34.))
+                .h(px(20.))
+                .px(px(3.))
+                .rounded_full()
+                .flex_shrink_0()
+                .bg(if checked { p.info } else { p.faint })
+                .when(checked, |v| v.justify_end())
+                .child(div().rounded_full().size(px(14.)).bg(p.canvas))
+        } else {
+            row()
+                .size(px(18.))
+                .justify_center()
+                .flex_shrink_0()
+                .border_1()
+                .rounded(px(5.))
+                .border_color(if checked { p.ink } else { p.faint })
+                .when(checked, |v| v.bg(p.ink).child(icon("check", 14., p.canvas)))
+        };
         let base = row()
             .gap(px(9.))
             .min_h(px(28.))
@@ -154,10 +181,22 @@ impl Frame<'_, '_> {
                 label(
                     n.text(1),
                     14.,
-                    if checked && n.bool(2) { p.muted } else { p.ink },
+                    if !switch && checked && n.bool(2) {
+                        p.muted
+                    } else {
+                        p.ink
+                    },
                 )
-                .when(checked && n.bool(2), |v| v.line_through()),
+                .when(!switch && checked && n.bool(2), |v| v.line_through()),
             );
+        let base = if switch && !n.string(2).is_empty() {
+            col()
+                .gap_1()
+                .child(base)
+                .child(label(n.text(2), 12., p.muted))
+        } else {
+            base
+        };
         let binding = binding.to_owned();
         self.clickable(base, key, n.string(1), move |this, _, cx| {
             let old = this
@@ -176,7 +215,9 @@ impl Frame<'_, '_> {
     fn options(&mut self, n: &Node, key: &str, binding: &str) -> AnyElement {
         let p = self.p;
         let dropdown = n.kind == C::Select;
-        let segmented = n.kind == C::SegmentedControl;
+        let tabs = n.kind == C::Tabs;
+        let multi = n.kind == C::CheckboxGroup;
+        let segmented = n.kind == C::SegmentedControl || tabs;
         let cards = !segmented && !dropdown && n.string(3) == "cards";
         let pills = !segmented && !dropdown && n.string(3) == "pills";
         let expanded = self.ui.expanded.contains(key);
@@ -184,7 +225,13 @@ impl Frame<'_, '_> {
         if !segmented && !n.string(2).is_empty() {
             outer = outer.child(label(n.text(2), 13., p.ink).font_weight(FontWeight::MEDIUM));
         }
-        let mut choices = if segmented {
+        let mut choices = if tabs {
+            row()
+                .flex_wrap()
+                .gap_2()
+                .border_b_1()
+                .border_color(p.border)
+        } else if segmented {
             row()
                 .flex_wrap()
                 .rounded(px(10.))
@@ -211,7 +258,13 @@ impl Frame<'_, '_> {
                     option["description"].as_str().unwrap_or(""),
                 )
             };
-            let active = value == n.string(0);
+            let active = if multi {
+                n.value(0)
+                    .as_array()
+                    .is_some_and(|items| items.iter().any(|item| item == value))
+            } else {
+                value == n.string(0)
+            };
             if active {
                 selected = Some(title.to_owned());
             }
@@ -224,13 +277,32 @@ impl Frame<'_, '_> {
                 .px(px(10.))
                 .min_h(px(29.))
                 .rounded(px(if pills { 18. } else { 8. }));
-            if segmented {
+            if tabs {
+                chip = chip.rounded_none().border_b_2().border_color(if active {
+                    p.info
+                } else {
+                    p.border.opacity(0.)
+                });
+            } else if segmented {
                 if n.bool(2) {
                     chip = chip.flex_1();
                 }
                 chip = chip
                     .justify_center()
                     .when(active, |el| el.bg(p.canvas).shadow_sm());
+            } else if multi {
+                chip = chip.child(
+                    row()
+                        .justify_center()
+                        .size(px(17.))
+                        .rounded(px(5.))
+                        .border_1()
+                        .flex_shrink_0()
+                        .border_color(if active { p.info } else { p.faint })
+                        .when(active, |el| {
+                            el.bg(p.info).child(icon("check", 13., p.canvas))
+                        }),
+                );
             } else if cards || pills {
                 chip = chip
                     .border_1()
@@ -257,7 +329,13 @@ impl Frame<'_, '_> {
                 label(
                     title.to_owned(),
                     13.,
-                    if !active && segmented { p.muted } else { p.ink },
+                    if active && tabs {
+                        p.info
+                    } else if !active && segmented {
+                        p.muted
+                    } else {
+                        p.ink
+                    },
                 )
                 .font_weight(if active {
                     FontWeight::SEMIBOLD
@@ -276,7 +354,7 @@ impl Frame<'_, '_> {
             choices = choices.child(
                 self.clickable(chip, &format!("{key}.{i}"), title, move |this, _, cx| {
                     this.expanded.remove(&id);
-                    this.change(&binding, Value::String(value.clone()), cx);
+                    this.select_value(&binding, &value, multi, cx);
                 })
                 .aria_selected(active),
             );
@@ -289,7 +367,7 @@ impl Frame<'_, '_> {
                 .map(String::from)
                 .collect();
             let field = binding.to_owned();
-            let partial = self.ui.document.partial;
+            let partial = self.locked();
             let title = selected.unwrap_or_else(|| {
                 if n.string(3).is_empty() {
                     self.lang.pick("Choose…", "请选择…").to_owned()
@@ -357,7 +435,7 @@ impl Frame<'_, '_> {
                 .into_any_element();
             return self.popup(key, outer, Some(panel), None);
         }
-        if segmented && !n.bool(2) {
+        if segmented && !tabs && !n.bool(2) {
             row().child(choices).into_any_element()
         } else {
             outer.child(choices).into_any_element()
@@ -365,7 +443,36 @@ impl Frame<'_, '_> {
     }
 }
 
-fn validation_text(message: &str) -> &str {
+impl IntelligentUi {
+    pub(super) fn select_value(
+        &mut self,
+        binding: &str,
+        value: &str,
+        multi: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let next = if multi {
+            let mut items = self
+                .runtime
+                .state()
+                .get(binding)
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            if let Some(i) = items.iter().position(|v| v == value) {
+                items.remove(i);
+            } else {
+                items.push(Value::from(value));
+            }
+            Value::Array(items)
+        } else {
+            Value::from(value)
+        };
+        self.change(binding, next, cx);
+    }
+}
+
+pub(super) fn validation_text(message: &str) -> &str {
     match message {
         "This field is required" => "此项必填",
         "Enter a number" => "请输入数字",
@@ -378,6 +485,7 @@ fn validation_text(message: &str) -> &str {
         "Choose a date in range" => "请选择范围内的日期",
         "Invalid validation pattern" => "校验表达式无效",
         "Invalid format" => "格式不正确",
+        "Invalid field value" => "字段值无效",
         _ => message,
     }
 }

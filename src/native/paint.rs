@@ -67,6 +67,7 @@ impl Paint<'_> {
         if s.is_empty() {
             return;
         }
+        let font_size = font_size * self.window.rem_size().as_f32() / 16.;
         let text = s.replace(['\n', '\r'], " ");
         let mut run = self.window.text_style().to_run(text.len());
         run.color = color;

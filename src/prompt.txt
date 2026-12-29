@@ -25,6 +25,7 @@ Props typed `ActionExpression` accept one @step, or Action([@steps...]) for seve
 Props marked `$binding<type>` accept a `$variable` reference for two-way binding.
 
 ### Layout
+Disabled(when: boolean, children: Node[]) — Disable these controls while true. Their fields are omitted from submission. For conditional display use condition ? node : null.
 Col(children: Node[], gap?: number, align?: "start" | "center" | "end" | "stretch") — Vertical layout. Without gap it spaces blocks like an article.
 Row(children: Node[], gap?: number, align?: "start" | "center" | "end" | "stretch", justify?: "start" | "center" | "end" | "between", wrap?: boolean) — Horizontal layout; items are vertically centered.
 Box(children?: Node[], direction?: "row" | "col", gap?: number, padding?: number, background?: Color, radius?: Radius, border?: boolean, width?: Length, height?: Length, flex?: number, align?: "start" | "center" | "end" | "stretch", justify?: "start" | "center" | "end" | "between", wrap?: boolean) — Flex container, a column by default. radius also clips the content.
@@ -38,6 +39,12 @@ Spacer() — Fills the free space in a Row.
 - Color is "ink", "muted", "faint", "surface", "info", "success", "warning", "danger", "purple", "pink", "chart1" to "chart6", or a CSS color. As a background, status colors are soft tints.
 
 ### Text
+Metric(label: string, value: string | number, change?: string, trend?: (number | null)[], tone?: Color) — A prominent value, signed change and mini trend with up to 512 observations.
+Progress(label: string, used: number, limit: number, unit?: string, tone?: Color) — Show actual usage against a positive capacity.
+Steps(items: {label: string, detail?: string, status?: string}[]) — Ordered milestones. Status is "done", "active", "pending", "warning" or "failed".
+Timeline(items: {label: string, time?: string, detail?: string, status?: string}[]) — Chronological entries with the same status vocabulary as Steps.
+Callout(title: string, content: string, tone?: Color) — Use info, success, warning or danger.
+KeyValue(items: {label: string, value: any, tone?: Color, mono?: boolean}[]) — Compact labeled facts.
 Title(text: string, size?: "sm" | "md" | "lg" | "xl" | "2xl" | "3xl", color?: Color) — Heading; md for a card title, lg for a section, 2xl for a big number.
 Text(text: string | Node[], size?: "xs" | "sm" | "md" | "lg", color?: Color, weight?: "normal" | "medium" | "semibold", italic?: boolean, lineThrough?: boolean, tabularNums?: boolean, maxLines?: number) — Paragraph; supports **bold**, *italic*, `code` and [links](https://…). text may be a list mixing strings and inline components: [Icon("clock", "sm"), " 25 min · ", Badge("Easy")].
 Caption(text: string, color?: Color) — Small secondary text.
@@ -52,6 +59,9 @@ Code(code: string, language?: string) — Code block with a copy button.
 Math(tex: string, inline?: boolean) — LaTeX formula, e.g. Math("E = mc^2"); inline true to sit in a Text list.
 
 ### Inputs
+Tabs(value: $binding<string>, options: (string | {value: string, label: string})[]) — Set a valid default and use $tab == "a" ? panelA : panelB below the tabs.
+Switch(checked: $binding<boolean>, label: string, description?: string, rules?: Rules) — A boolean setting.
+CheckboxGroup(value: $binding<string[]>, options: (string | {value: string, label: string, description?: string})[], label?: string, variant?: null, rules?: Rules) — Default to []. Use required, minLength and maxLength for selection counts.
 Button(label: string, action?: ActionExpression, variant?: "solid" | "outline" | "soft" | "ghost", color?: "primary" | "danger" | "success", size?: "sm" | "md" | "lg", icon?: string, disabled?: boolean, block?: boolean) — icon is a lucide name. Without an action it sends its label to the assistant.
 IconButton(icon: string, action?: ActionExpression, label?: string, variant?: "outline" | "ghost" | "solid") — Round icon-only button; label is read aloud. Needs an action.
 Pressable(children: Node[], action?: ActionExpression, selected?: boolean, padding?: number, background?: Color, radius?: Radius) — Makes any content clickable, such as a tile or a swatch. Needs an action.
@@ -66,13 +76,15 @@ DatePicker(value: $binding<string>, label?: string, min?: string, max?: string, 
 Timer(seconds: $binding<number>, label?: string) — Countdown with start, pause and reset. It counts the bound seconds down to 0, so other statements can react, e.g. $left == 0.
 Form(children: Node[]) — Groups fields; their values go with any @ToAssistant inside, once every field's rules pass.
 - An input's first argument is its value, usually a $variable that other statements read.
-- Every input either changes something shown on the page, or sits in a Form whose submit Button sends a short first-person @ToAssistant ("Help me choose a bike"); the form values go with it. No dead inputs.
+- Every input either changes a displayed value or contributes to a Form action. Use @ToAssistant for conversational replies.
 - In a Form, a field's last argument rules is checked before the form sends, and an error shows under the field. Rules is {required?, min?, max?, minLength?, maxLength?, email?, url?, numeric?, pattern?}: Input($email, "Email", "text", null, {required: true, email: true}).
 
 ### Media and data
 Icon(name: string, size?: "sm" | "md" | "lg" | "xl", color?: Color) — Lucide icon by name, e.g. "map-pin".
-Table(columns: string[], rows: any[][]) — Each row lists its cells in column order; a cell may be a component. Number columns align right.
-Chart(type: "bar" | "line" | "area" | "pie" | "donut" | "scatter", data: Record<string, string | number>[], x?: string, series?: string[], format?: "number" | "percent", stacked?: boolean, height?: number) — Rows of data; x is the category key (a number key for scatter), series the value keys (default: every number key). format applies to pie and donut only: "percent" shows each slice as a share of the total, "number" its value. stacked stacks bar and area series. height sets the plot height in px; pie and donut ignore it and size themselves.
+Table(columns: (string | Column)[], rows: any[][] | object[], options?: object, selected?: $binding<string | string[]>) — Array rows may contain components. For records, map each column to a key. Column is {key, label?, numeric?, sortable?, mono?, format?, decimals?, currency?, unit?, badges?}. Format is "number", "percent", "compact", "currency" or "status". For status provide a color map like badges:{Ready:"success",Late:"danger"}.
+- Table options are {idKey?, rowIds?, searchable?, searchPlaceholder?, filters?:[{label,key,value}], defaultSort?:{key,desc?}, pageSize?, selectable?, required?}. Use 1–100 rows per page. For "single" bind a string, for "multi" bind an array of strings. Use unique stable IDs in the id field, a named idKey or rowIds for array rows. Omit selection and its binding for display only.
+Chart(type: "bar" | "column" | "horizontalBar" | "line" | "area" | "pie" | "donut" | "scatter", data: object[], x?: string, series?: string[], format?: "number" | "percent", stacked?: boolean, height?: number, options?: object, selected?: $binding<string>) — bar and column are vertical. x is the category key, numeric for scatter. series lists numeric keys. Use null for a gap. Stacking separates positive and negative totals for bars, columns and areas. Format controls pie and donut labels.
+- Chart options are {unit?,baseline?,target?,highlight?,sizeKey?,idKey?,required?}. Use numeric reference lines, a point ID to highlight, and a size field for scatter bubbles. Selection uses the idKey field or the x field. Supply unique stable IDs and bind the same $key to a single-select table to link them.
 
 ### Play
 Flashcard(front: string | Node[], back: string | Node[], hint?: string) — Card that flips between front and back when tapped. Put several in a Carousel or Grid.
@@ -89,10 +101,6 @@ Path(d: string, fill?: Color, stroke?: Color, strokeWidth?: number, opacity?: nu
 Polyline(points: string, fill?: Color, stroke?: Color, strokeWidth?: number, opacity?: number) — points like "0,0 10,5 20,0".
 Polygon(points: string, fill?: Color, stroke?: Color, strokeWidth?: number, opacity?: number) — Closed shape; points like "0,0 10,5 20,0". fill defaults to the text color; with only a stroke it stays unfilled.
 SvgText(text: string, x: number, y: number, size?: number, fill?: Color, anchor?: "start" | "middle" | "end", weight?: "normal" | "medium" | "semibold") — A text label at x, y; anchor sets which end sits on x.
-
-### Other
-Map(markers: MapMarker[], route?: boolean, selected?: $binding<string>, height?: number) — Native location plot fitted to its markers. route draws straight segments in marker order; selected holds the clicked marker's label.
-MapMarker(label: string, lat: number, lng: number, category?: string, icon?: string) — A place on a Map; icon is one emoji, else the pin shows its number.
 
 ## Built-in Functions
 

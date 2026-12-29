@@ -1,0 +1,8 @@
+root = Col([Title("导出配送周报", "xl"), Caption("离线演示 · 首次提交会模拟失败，保留填写内容。再次提交即可完成。"), form], 3)
+$name = ""
+$format = "CSV"
+$parts = ["orders"]
+$archive = false
+$note = ""
+$confirmed = false
+form = Form([Input($name, "报表名称", "text", "例如，华东配送周报", {required:true,minLength:2,maxLength:40}), SegmentedControl($format, ["CSV","XLSX","PDF"]), CheckboxGroup($parts, [{value:"orders",label:"订单明细"},{value:"timing",label:"配送时效"},{value:"returns",label:"退货记录"}], "导出内容", null, {required:true}), Switch($archive, "保存归档说明"), $archive ? TextArea($note,"归档说明","简述本次导出的用途",2,{required:true,maxLength:120}) : null, Checkbox($confirmed, "已核对导出范围", false, {required:true}), Disabled(!$confirmed, [Button("提交导出", @Submit("export",{report:"weekly"}), "solid", "primary", "md", "download", false, true)])])

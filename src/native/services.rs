@@ -130,6 +130,7 @@ impl IntelligentUi {
             }
             let handler = self.jobs.services.tools.get(&req.tool).cloned();
             let disabled = self
+                .options
                 .language
                 .pick("Unregistered data tool", "未注册此数据工具");
             let bg = cx.background_executor().clone();

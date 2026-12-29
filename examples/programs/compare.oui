@@ -1,0 +1,5 @@
+root = Col([Title("旧金山城市画册", "xl"), Caption("对照两幅封面候选插画。可切换单图查看，也可点击图片请求宿主放大。"), ImageCompare([bridge,houses], 215), Divider(), Title("画册选图"), Gallery([bridge,houses,island,cable], 132)], 3)
+bridge = {id:"bridge",caption:"金门大桥"}
+houses = {id:"houses",caption:"彩绘屋"}
+island = {id:"island",caption:"恶魔岛"}
+cable = {id:"cable",caption:"城市缆车"}

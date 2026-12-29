@@ -20,7 +20,12 @@ fn currency(code: &str) -> String {
     .to_owned()
 }
 
-fn formatted(n: f64, kind: &str, digits: Option<f64>, code: Option<&str>) -> Option<String> {
+pub(crate) fn formatted(
+    n: f64,
+    kind: &str,
+    digits: Option<f64>,
+    code: Option<&str>,
+) -> Option<String> {
     let mut magnitude = n.abs();
     let mut unit = "";
     let money = kind == "currency" || (kind == "compact" && code.is_some());

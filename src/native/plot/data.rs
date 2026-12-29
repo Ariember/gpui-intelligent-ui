@@ -78,8 +78,16 @@ impl Column {
 
 impl Chart {
     pub(super) fn parse(n: &Node, p: Palette) -> Option<Self> {
-        let kind = n.string(0);
-        if !matches!(kind, "bar" | "area" | "pie" | "donut" | "line" | "scatter") {
+        let opts = n.value(7);
+        let kind = match n.string(0) {
+            "column" => "bar",
+            "bar" if opts["orientation"] == "horizontal" => "horizontalBar",
+            other => other,
+        };
+        if !matches!(
+            kind,
+            "bar" | "horizontalBar" | "area" | "pie" | "donut" | "line" | "scatter"
+        ) {
             return None;
         }
         let mut rows: Vec<_> = n
@@ -113,6 +121,15 @@ impl Chart {
             .or_else(|| text().find(|&k| !columns[k].numeric()))
             .or_else(|| text().next())
             .or_else(|| keys.first().copied())?;
+        let id_key =
+            opts["idKey"]
+                .as_str()
+                .unwrap_or(if n.binding.is_some() && n.string(2).is_empty() {
+                    "id"
+                } else {
+                    category
+                });
+        let size_key = opts["sizeKey"].as_str();
         let mut names: Vec<_> = n
             .value(3)
             .as_array()
@@ -121,7 +138,7 @@ impl Chart {
             .filter_map(Value::as_str)
             .collect();
         if names.is_empty() {
-            keys.retain(|k| *k != category);
+            keys.retain(|k| *k != category && *k != id_key && Some(*k) != size_key);
             names.extend(keys.iter().copied().filter(|&k| columns[k].number));
             names.extend(keys.iter().copied().filter(|&k| {
                 let col = &columns[k];
@@ -143,6 +160,22 @@ impl Chart {
             }
         }
         let categories = rows.iter().map(|r| display(&r[category])).collect();
+        let ids = rows.iter().map(|r| display(&r[id_key])).collect::<Vec<_>>();
+        let sizes = rows
+            .iter()
+            .map(|r| size_key.and_then(|k| number(&r[k])).unwrap_or(0.).max(0.))
+            .collect::<Vec<_>>();
+        let max_size = sizes.iter().copied().fold(0., f64::max);
+        let radii = sizes
+            .iter()
+            .map(|x| {
+                if max_size > 0. {
+                    3. + 10. * (x / max_size).sqrt() as f32
+                } else {
+                    4.5
+                }
+            })
+            .collect();
         let x = rows
             .iter()
             .enumerate()
@@ -162,10 +195,22 @@ impl Chart {
         }
         Some(Self {
             kind: kind.to_owned(),
+            selected: n
+                .value(8)
+                .as_str()
+                .and_then(|id| ids.iter().position(|s| s == id)),
+            highlight: (!opts["highlight"].is_null())
+                .then(|| display(&opts["highlight"]))
+                .and_then(|id| ids.iter().position(|s| *s == id)),
+            unit: opts["unit"].as_str().unwrap_or("").to_owned(),
+            baseline: number(&opts["baseline"]),
+            target: number(&opts["target"]),
+            ids,
+            radii,
             categories,
             x,
             series,
-            stacked: n.bool(5) && matches!(kind, "bar" | "area"),
+            stacked: n.bool(5) && matches!(kind, "bar" | "horizontalBar" | "area"),
             percent: n.string(4) == "percent",
             p,
         })

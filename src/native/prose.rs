@@ -71,7 +71,7 @@ impl Frame<'_, '_> {
                 }
                 Event::End(TagEnd::Strikethrough) => style.strikethrough = None,
                 Event::Start(Tag::Link { dest_url, .. })
-                    if crate::runtime::open_url(&dest_url).is_ok() && !self.ui.document.partial =>
+                    if crate::runtime::open_url(&dest_url).is_ok() && !self.locked() =>
                 {
                     link = Some((rich.text.len(), dest_url.into_string()));
                     style.color = Some(p.info);
@@ -164,8 +164,8 @@ impl Frame<'_, '_> {
                             _ => 16.,
                         };
                         paragraph = paragraph
-                            .text_size(px(size))
-                            .line_height(px(size + 8.))
+                            .text_size(font(size))
+                            .line_height(font(size + 8.))
                             .font_weight(FontWeight::SEMIBOLD);
                     }
                     if quote {
@@ -181,7 +181,7 @@ impl Frame<'_, '_> {
                             .rounded_md()
                             .p_3()
                             .font_family("Consolas")
-                            .text_size(px(13.));
+                            .text_size(font(13.));
                         code = false;
                     }
                     if list.len() > 1 {
@@ -239,8 +239,8 @@ impl Frame<'_, '_> {
                 };
                 let mut el = div()
                     .min_w_0()
-                    .text_size(px(size))
-                    .line_height(px((size * 1.5).ceil()))
+                    .text_size(font(size))
+                    .line_height(font((size * 1.5).ceil()))
                     .text_color(color)
                     .font_weight(weight)
                     .when(n.bool(4), |e| e.italic())

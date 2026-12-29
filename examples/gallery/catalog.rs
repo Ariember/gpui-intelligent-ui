@@ -18,6 +18,52 @@ pub fn samples() -> Vec<Sample> {
     let mut out = vec![];
     for (id, name, icon, source) in [
         (
+            "dashboard",
+            "运营仪表盘",
+            "chart-no-axes-combined",
+            include_str!("../programs/dashboard.oui"),
+        ),
+        (
+            "table",
+            "库存与多选",
+            "table-2",
+            include_str!("../programs/table.oui"),
+        ),
+        (
+            "tool",
+            "导出与重试",
+            "send",
+            include_str!("../programs/tool.oui"),
+        ),
+        (
+            "timeline",
+            "发布进度",
+            "list-checks",
+            include_str!("../programs/timeline.oui"),
+        ),
+        (
+            "compare",
+            "图片对比",
+            "images",
+            include_str!("../programs/compare.oui"),
+        ),
+        (
+            "studio",
+            "组合工作台",
+            "panels-top-left",
+            include_str!("../programs/studio.oui"),
+        ),
+    ] {
+        out.push(Sample {
+            id: id.into(),
+            name: name.into(),
+            icon,
+            source: source.into(),
+            group: "原生交互",
+        });
+    }
+    for (id, name, icon, source) in [
+        (
             "lake",
             "西湖骑行计划",
             "bike",

@@ -300,7 +300,7 @@ impl Frame<'_, '_> {
                     .entry(key.into())
                     .or_insert_with(|| Some(Instant::now()));
                 let elapsed = started.map_or(2., |s| s.elapsed().as_secs_f32());
-                if !self.ui.motion || elapsed >= 1.6 {
+                if self.ui.options.reduce_motion || elapsed >= 1.6 {
                     return div().absolute().into_any_element();
                 }
                 self.window.request_animation_frame();

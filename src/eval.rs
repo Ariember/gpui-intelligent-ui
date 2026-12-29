@@ -368,7 +368,7 @@ impl<'a> Evaluator<'a> {
     fn call(&mut self, name: &str, args: &[Expr]) -> Result<Arg> {
         match name {
             "@Each" => self.each(args),
-            "@Set" | "@Reset" | "@ToAssistant" | "@OpenUrl" | "@CopyToClipboard" => {
+            "@Set" | "@Reset" | "@ToAssistant" | "@OpenUrl" | "@CopyToClipboard" | "@Submit" => {
                 Ok(Arg::Action(Action(vec![Step {
                     name: name.to_owned(),
                     args: args.to_vec(),
@@ -395,6 +395,12 @@ impl<'a> Evaluator<'a> {
                 if plan.len() > 64 {
                     return Err(Error::Limit("action steps"));
                 }
+                if !self.program.partial
+                    && plan.len() > 1
+                    && plan.iter().any(|s| s.name == "@Submit")
+                {
+                    return Err(Error::Invalid("@Submit must be the only action"));
+                }
                 Ok(Arg::Action(Action(plan)))
             }
             "Query" => self.query(args),
@@ -418,11 +424,15 @@ impl<'a> Evaluator<'a> {
                         _ => None,
                     });
                 let args = self.args(args)?;
-                Ok(Arg::Node(Arc::new(Node {
+                let node = Node {
                     kind,
                     binding,
                     args,
-                })))
+                };
+                if !self.program.partial {
+                    crate::host::check_node(&node)?;
+                }
+                Ok(Arg::Node(Arc::new(node)))
             }
         }
     }

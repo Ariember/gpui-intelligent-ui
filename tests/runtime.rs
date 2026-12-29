@@ -22,7 +22,29 @@ fn find(ui: &Runtime, kind: C, label: &str) -> Node {
 fn gallery_programs_evaluate() {
     let mut seen = HashSet::new();
     let mut errors = vec![];
-    for (name, src) in programs() {
+    let mut samples = programs();
+    assert_eq!(samples.len(), 44);
+    for (name, source) in [
+        (
+            "dashboard",
+            include_str!("../examples/programs/dashboard.oui"),
+        ),
+        ("table", include_str!("../examples/programs/table.oui")),
+        ("tool", include_str!("../examples/programs/tool.oui")),
+        (
+            "timeline",
+            include_str!("../examples/programs/timeline.oui"),
+        ),
+        ("compare", include_str!("../examples/programs/compare.oui")),
+        ("studio", include_str!("../examples/programs/studio.oui")),
+    ] {
+        assert!(
+            samples
+                .insert(format!("native-{name}"), source.into())
+                .is_none()
+        );
+    }
+    for (name, src) in samples {
         match Runtime::parse(&src).and_then(|ui| ui.render()) {
             Ok(doc) => {
                 doc.root.visit(&mut |n| {

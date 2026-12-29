@@ -5,6 +5,8 @@ mod dates;
 mod lists;
 mod numbers;
 mod text;
+#[cfg(feature = "native")]
+pub(crate) use text::formatted;
 
 use serde_json::Value;
 use std::cmp::Ordering;

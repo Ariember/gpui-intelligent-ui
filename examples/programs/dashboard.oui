@@ -1,0 +1,9 @@
+root = Col([header, overview, detail, capacity], 4)
+$mode = "column"
+$day = "周五"
+header = Row([Title("配送周报", "xl"), Spacer(), Badge("演示数据", "info", "calendar-days")], 2, "center", null, true)
+overview = Grid([Metric("本周送达", @Format(@Sum(days.orders)), "+12.6%", days.orders, "success"), Metric("准时率", @Format(@Avg(days.rate), "percent", 1), "+1.4%", days.rate, "info"), Metric("平均用时", @Round(@Avg(days.minutes), 1) + " 分", "−3.2%", days.minutes, "purple")], 3, 190, 3)
+detail = Card([Row([Title("每日送达量"), Spacer(), Tabs($mode, [{value:"column",label:"柱形"},{value:"line",label:"折线"},{value:"horizontalBar",label:"条形"}])], 2, "center", null, true), Chart($mode, @Each(days, "d", {day:d.day,"送达量":d.orders}), "day", ["送达量"], null, false, 195, {unit:"单",baseline:120,target:180,highlight:"周六"}, $day), Divider(), Row([Text("送达 " + current.orders + " 单", "md", "ink", "semibold"), Text("准时率 " + current.rate + "%", "sm", "muted"), Text(current.minutes + " 分钟", "sm", "muted")], 3, "center", null, true)], "outline", 3, 4)
+capacity = Progress($day + " 运力使用", current.orders, 240, "单", "success")
+current = @Find(days, "day", $day)
+days = [{day:"周一",orders:108,rate:94,minutes:36},{day:"周二",orders:135,rate:96,minutes:31},{day:"周三",orders:124,rate:95,minutes:33},{day:"周四",orders:156,rate:97,minutes:29},{day:"周五",orders:184,rate:98,minutes:26},{day:"周六",orders:216,rate:96,minutes:32},{day:"周日",orders:194,rate:99,minutes:25}]
