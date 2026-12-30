@@ -1,5 +1,5 @@
 //! OpenUI built-ins and the Intelligent UI function library.
-//! Behavioral reference: https://github.com/thesysdev/openui/tree/main/packages/libraries/intelligent-ui/src/lib/functions
+//! Behavioral reference: <https://github.com/thesysdev/openui/tree/main/packages/libraries/intelligent-ui/src/lib/functions>
 mod data;
 mod dates;
 mod lists;

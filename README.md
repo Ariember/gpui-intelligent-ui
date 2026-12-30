@@ -4,7 +4,7 @@
 
 实现对照 [Open Intelligent UI](https://github.com/thesysdev/open-intelligent-ui/tree/068982d3135664386641faab7f2c31feebb1969f) 的通用组件库及示例。包面向已有桌面宿主，模型调用、会话、工具权限与网络由宿主提供。上游 Next.js 站点及独立的特定场景应用不在包内。
 
-![Windows 上的原生 GPUI 示例窗口](docs/gallery.png)
+![Windows 上的原生 GPUI 示例窗口](https://raw.githubusercontent.com/Ariember/gpui-intelligent-ui/main/docs/gallery.png)
 
 ## 运行
 
@@ -21,18 +21,24 @@ cargo run --locked --features gallery --example gallery -- --file examples/progr
 
 | `--program` | 可以试的交互 |
 | --- | --- |
-| [dashboard](examples/programs/dashboard.oui) | 切换指标视图、查看迷你趋势、选择图表数据点 |
-| [table](examples/programs/table.oui) | 勾选多行，再搜索、排序、筛选或翻页，检查已选 ID |
-| [tool](examples/programs/tool.oui) | 先留空必填项，再填写并提交。图库模拟首次失败，重试成功后进入只读态 |
-| [timeline](examples/programs/timeline.oui) | 查看步骤、时间线、检查提示和文件跳转请求 |
-| [compare](examples/programs/compare.oui) | 切换双图对比和单张预览，点击宿主提供的图片 |
-| [studio](examples/programs/studio.oui) | 用通用控件组合检查结果、方案比较、问卷、待办、草稿和计算器 |
+| [dashboard](https://github.com/Ariember/gpui-intelligent-ui/blob/main/examples/programs/dashboard.oui) | 切换指标视图、查看迷你趋势、选择图表数据点 |
+| [table](https://github.com/Ariember/gpui-intelligent-ui/blob/main/examples/programs/table.oui) | 勾选多行，再搜索、排序、筛选或翻页，检查已选 ID |
+| [tool](https://github.com/Ariember/gpui-intelligent-ui/blob/main/examples/programs/tool.oui) | 先留空必填项，再填写并提交。图库模拟首次失败，重试成功后进入只读态 |
+| [timeline](https://github.com/Ariember/gpui-intelligent-ui/blob/main/examples/programs/timeline.oui) | 查看步骤、时间线、检查提示和文件跳转请求 |
+| [compare](https://github.com/Ariember/gpui-intelligent-ui/blob/main/examples/programs/compare.oui) | 切换双图对比和单张预览，点击宿主提供的图片 |
+| [studio](https://github.com/Ariember/gpui-intelligent-ui/blob/main/examples/programs/studio.oui) | 用通用控件组合检查结果、方案比较、问卷、待办、草稿和计算器 |
 
-用 `--program route --dark` 可以查看 [旧金山路线的实际窗口](docs/route.png)。这份示例用本地插画演示图片回填，底图来自 DataSF，每次切换分类或改变站点顺序时，`StreetNetwork` 都会按当前站点重新计算无向街道图上的最短路线。路线仅用于演示。[数据来源与授权](THIRD_PARTY.md) 随包提供。
+用 `--program route --dark` 可以查看 [旧金山路线的实际窗口](https://github.com/Ariember/gpui-intelligent-ui/blob/main/docs/route.png)。这份示例用本地插画演示图片回填，底图来自 DataSF，每次切换分类或改变站点顺序时，`StreetNetwork` 都会按当前站点重新计算无向街道图上的最短路线。路线仅用于演示。[数据来源与授权](https://github.com/Ariember/gpui-intelligent-ui/blob/main/THIRD_PARTY.md) 随包提供。
 
 ## 接入 Kettu
 
-宿主可以固定已发布的 Git 版本。下列路径依赖示例适用于两个项目位于同一目录、桌面清单位于 `native/desktop` 的本地开发环境。
+在 `Cargo.toml` 中直接引入 crates.io 发布版本：
+
+~~~toml
+gpui-intelligent-ui = "0.1"
+~~~
+
+宿主也可以固定已发布的 Git 版本。下列路径依赖示例适用于两个项目位于同一目录、桌面清单位于 `native/desktop` 的本地开发环境。
 
 ~~~toml
 gpui-intelligent-ui = { path = "../../../gpui-intelligent-ui" }
@@ -53,7 +59,7 @@ fn mount(info: &str, body: &str, saved: Option<State>, cx: &mut App)
 
 `AnswerBlock` 在后台解析和计算首帧，把 `Prepared` 送回前台挂载。只识别 `openui`、`openui-lang`、`oui`，其他围栏返回 `None`。库只解释 OpenUI Lang。自定义主题或启用宿主能力时，用 `from_fence_with` 在第一次绘制前配置视图。
 
-**完整宿主示例见 [examples/kettu.rs](examples/kettu.rs)**。示例保留订阅、按字段筛选快照、将外部动作转发给上层，并对未授权的数据工具返回明确错误。`cargo run --locked --example kettu` 可单独检查示例程序的装载。
+**完整宿主示例见 [examples/kettu.rs](https://github.com/Ariember/gpui-intelligent-ui/blob/main/examples/kettu.rs)**。示例保留订阅、按字段筛选快照、将外部动作转发给上层，并对未授权的数据工具返回明确错误。`cargo run --locked --example kettu` 可单独检查示例程序的装载。
 
 ### 单独使用受控开关
 
@@ -106,7 +112,7 @@ $n = 2
 
 1. 按会话、消息、块序号缓存实体，消息改写时丢弃旧实体。需要提前识别围栏时可调用 `is_openui_fence(info)`。
 2. 订阅 `BlockEvent` 并保存 `Subscription`。`event.view` 是原始发送视图。直接嵌入 `IntelligentUi` 时订阅 `UiEvent` 即可。
-3. 模型按需生成交互块时使用 `FENCED_PROMPT`。专门生成一份纯程序时使用 `SYSTEM_PROMPT`。两者共享 [组件和函数签名](src/prompt.txt)。未注册的宿主工具与网络媒体默认不写进提示词。
+3. 模型按需生成交互块时使用 `FENCED_PROMPT`。专门生成一份纯程序时使用 `SYSTEM_PROMPT`。两者共享 [组件和函数签名](https://github.com/Ariember/gpui-intelligent-ui/blob/main/src/prompt.txt)。未注册的宿主工具与网络媒体默认不写进提示词。
 
 | 事件 | 宿主职责 |
 | --- | --- |
@@ -118,7 +124,7 @@ $n = 2
 | `Map` | 通过 `with_map_requests(true)` 启用。按 `MapRequest.locations` 和 `route` 查找底图与路径，通过 `resolve_map` 回填 `Arc<MapData>`。坐标采用 GeoJSON 顺序 `[经度, 纬度]`。语言中的 `MapMarker` 按上游约定先写纬度、再写经度。 |
 | `Error` | 展示解析、求值和校验错误。网络及工具错误应先脱敏，禁止回显原始凭据或完整后端响应。 |
 
-图片和地图默认不发请求。每份可见文档最多产生 32 个不同的图片请求和 8 个不同的地图请求。地图路径总计不超过 60,000 个坐标点。可以只提供底图或只提供路线。异步回填时应保留原请求，视图移除后停止相关任务。参见 [图库的本地服务实现](examples/gallery/catalog.rs)。
+图片和地图默认不发请求。每份可见文档最多产生 32 个不同的图片请求和 8 个不同的地图请求。地图路径总计不超过 60,000 个坐标点。可以只提供底图或只提供路线。异步回填时应保留原请求，视图移除后停止相关任务。参见 [图库的本地服务实现](https://github.com/Ariember/gpui-intelligent-ui/blob/main/examples/gallery/catalog.rs)。
 
 ### 就地更新与异步回填
 
@@ -176,13 +182,13 @@ fn model_instructions(caps: Capabilities) -> (String, serde_json::Value) {
 }
 ~~~
 
-在 `AnswerBlock` 或 `IntelligentUi` 上单独订阅 `HostEvent`。现有 `UiEvent` 和 `Effect` 的匹配分支无需改变。[接入示例](examples/kettu.rs) 中 `KettuMessage::export_form` 只将 `export` 请求转给上层的 `ExportRequest` 订阅者。
+在 `AnswerBlock` 或 `IntelligentUi` 上单独订阅 `HostEvent`。现有 `UiEvent` 和 `Effect` 的匹配分支无需改变。[接入示例](https://github.com/Ariember/gpui-intelligent-ui/blob/main/examples/kettu.rs) 中 `KettuMessage::export_form` 只将 `export` 请求转给上层的 `ExportRequest` 订阅者。
 
 1. `HostEvent::Submit { id, submission }` 携带一次性 `SubmissionId`，`submission` 提供 `action_id`、`fields` 及可选 `context`。模型生成的校验规则不构成授权。宿主须独立校验操作、字段与上下文，管理真实请求句柄、会话、持久化与回执，不记录原始表单。
 2. 视图在发事件前进入 `Pending`，此时禁止重复提交。输入法组合期间也禁止提交。由宿主发起的其他提交可通过 `ViewOptions::pending` 锁定交互。
 3. 在原实体上调用 `finish_submission(id, result, cx)`。传 `Ok(())` 进入只读完成态，传 `Err(脱敏说明)` 保留草稿并允许重试。每次重试产生新 ID。返回 `false` 表示回执过期或已处理。无窗口环境可用 `Runtime::submission` 校验并构造请求，提交状态由调用方管理。
 
-提示词与视图共用同一份 `Capabilities` 配置。`PromptOptions::for_host` 返回的 `compact()` 适合注入聊天上下文，`manifest()` 返回可序列化的 JSON 清单。`fenced()` 与 `standalone()` 提供完整版。基础内容在 [compact.txt](src/compact.txt) 和 [prompt.txt](src/prompt.txt)，可选能力在 [answer.rs](src/answer.rs) 中按配置追加。宿主应在提示词中另行提供允许的动作 ID 与资源 ID。
+提示词与视图共用同一份 `Capabilities` 配置。`PromptOptions::for_host` 返回的 `compact()` 适合注入聊天上下文，`manifest()` 返回可序列化的 JSON 清单。`fenced()` 与 `standalone()` 提供完整版。基础内容在 [compact.txt](https://github.com/Ariember/gpui-intelligent-ui/blob/main/src/compact.txt) 和 [prompt.txt](https://github.com/Ariember/gpui-intelligent-ui/blob/main/src/prompt.txt)，可选能力在 [answer.rs](https://github.com/Ariember/gpui-intelligent-ui/blob/main/src/answer.rs) 中按配置追加。宿主应在提示词中另行提供允许的动作 ID 与资源 ID。
 
 ### 数据展示与资源边界
 
@@ -223,7 +229,7 @@ count=Query("inventory", {sku:"A1"}, 0, 60)"#)?;
 | `osrm(base, "driving")` | 在宿主指定的 [OSRM](https://project-osrm.org/docs/v5.24.0/api/) 服务上按给定站点顺序获取路线。 |
 | `overpass(endpoint)` | 用获准的 Overpass 接口拉取街道和绿地。保留 [OpenStreetMap 署名](https://www.openstreetmap.org/copyright)。 |
 
-[联网示例](examples/providers.rs) 只查询固定的公开地标。设置 `OPENUI_PUBLIC_AGENT` 后可运行 `cargo run --locked --features network --example providers -- search`。其他模式为 `photo`、`route <OSRM 基础地址>` 和 `streets <Overpass 接口地址>`。
+[联网示例](https://github.com/Ariember/gpui-intelligent-ui/blob/main/examples/providers.rs) 只查询固定的公开地标。设置 `OPENUI_PUBLIC_AGENT` 后可运行 `cargo run --locked --features network --example providers -- search`。其他模式为 `photo`、`route <OSRM 基础地址>` 和 `streets <Overpass 接口地址>`。
 
 ## 流式回复和无窗口执行
 
@@ -281,6 +287,6 @@ cargo fmt --all -- --check
 cargo run --locked --features visual-tests --example gallery -- --capture target/preview.png --program lake --width 1120 --height 880
 ~~~
 
-[上游样例集](tests/fixtures/upstream.json) 保留 44 份程序，其中两个网页样例只做协议兼容测试。图库展示另外 42 份上游程序和 [11 份中英文示例](examples/programs)。`visual-tests` 用于调试构建下的输入、布局、点击和离屏截图。截图需要可用的图形设备。
+[上游样例集](https://github.com/Ariember/gpui-intelligent-ui/blob/main/tests/fixtures/upstream.json) 保留 44 份程序，其中两个网页样例只做协议兼容测试。图库展示另外 42 份上游程序和 [11 份中英文示例](https://github.com/Ariember/gpui-intelligent-ui/tree/main/examples/programs)。`visual-tests` 用于调试构建下的输入、布局、点击和离屏截图。截图需要可用的图形设备。
 
-采用 [MIT 许可证](LICENSE)。上游来源和授权声明见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+采用 [MIT 许可证](https://github.com/Ariember/gpui-intelligent-ui/blob/main/LICENSE)。上游来源和授权声明见 [THIRD_PARTY.md](https://github.com/Ariember/gpui-intelligent-ui/blob/main/THIRD_PARTY.md)。

@@ -176,7 +176,7 @@ impl Node {
     pub fn number(&self, index: usize, default: f64) -> f64 {
         self.value(index).as_f64().unwrap_or(default)
     }
-    /// Flatten nested child lists such as [fixed, @Each(...)] in source order.
+    /// Flatten nested child lists such as `[fixed, @Each(...)]` in source order.
     /// Do not descend into a node's own children; groups retain their scope.
     pub fn nodes(&self, index: usize) -> impl Iterator<Item = &Node> {
         let mut stack = vec![self.arg(index)];
