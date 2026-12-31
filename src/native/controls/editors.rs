@@ -165,7 +165,11 @@ impl Frame<'_, '_> {
                     state.update(self.cx, |v, cx| v.set_value(text, self.window, cx));
                 }
                 outer
-                    .child(Input::new(state).aria_label(title).disabled(disabled))
+                    .child(
+                        text_field(Input::new(state), self.p)
+                            .aria_label(title)
+                            .disabled(disabled),
+                    )
                     .into_any_element()
             }
             Widget::Area(state) => {
@@ -173,7 +177,11 @@ impl Frame<'_, '_> {
                     state.update(self.cx, |v, cx| v.set_value(text, self.window, cx));
                 }
                 outer
-                    .child(Textarea::new(state).aria_label(title).disabled(disabled))
+                    .child(
+                        text_field(Textarea::new(state), self.p)
+                            .aria_label(title)
+                            .disabled(disabled),
+                    )
                     .into_any_element()
             }
             Widget::Slider(_) => unreachable!(),
@@ -252,21 +260,25 @@ impl Frame<'_, '_> {
             format!("{value}{unit}")
         };
         let mut outer = col()
-            .gap(px(8.))
+            .gap(px(6.))
             .flex_grow_1()
             .child(
                 row()
                     .justify_between()
                     .gap_2()
-                    .child(label(title.clone(), 13., p.muted))
-                    .child(label(display, 14., p.ink).font_weight(FontWeight::SEMIBOLD)),
+                    .child(label(title.clone(), 13., p.ink).font_weight(FontWeight::MEDIUM))
+                    .child(
+                        label(display, 13., p.ink)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_features(tabular()),
+                    ),
             )
             .child(
                 div().w_full().debug_selector(|| key.to_owned()).child(
                     Slider::new(state)
                         .accessibility_label(title)
                         .disabled(self.locked())
-                        .bg(p.ink),
+                        .bg(p.info),
                 ),
             );
         if let Some(marks) = n.value(6).as_array() {

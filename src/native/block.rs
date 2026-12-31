@@ -130,7 +130,11 @@ impl AnswerBlock {
         let live = self.stream.as_mut().expect("a stream owns the first frame");
         let configure = live.configure.take().expect("configure once");
         live.saved = None;
-        let mut ui = configure(IntelligentUi::from_prepared(prepared).with_language(self.language));
+        let mut ui = configure(
+            IntelligentUi::from_prepared(prepared)
+                .with_language(self.language)
+                .with_host_frame(true),
+        );
         if let Some(options) = self.options {
             ui.options = options;
         }

@@ -59,6 +59,8 @@ fn mount(info: &str, body: &str, saved: Option<State>, cx: &mut App)
 
 `AnswerBlock` 在后台解析和计算首帧，把 `Prepared` 送回前台挂载。只识别 `openui`、`openui-lang`、`oui`，其他围栏返回 `None`。库只解释 OpenUI Lang。自定义主题或启用宿主能力时，用 `from_fence_with` 在第一次绘制前配置视图。
 
+独立的 `IntelligentUi` 默认给 `Card` 和 `Metric` 绘制一层边框，嵌套分组用底色区分。`AnswerBlock` 默认共用消息容器的外框和内边距，根卡片不再重复绘制。没有外框时，可在 `from_fence_with` 中传入 `|ui| ui.with_host_frame(false)`。显式指定的 `"outline"`、`"soft"`、间距和内边距仍然生效。
+
 **完整宿主示例见 [examples/kettu.rs](https://github.com/Ariember/gpui-intelligent-ui/blob/main/examples/kettu.rs)**。示例保留订阅、按字段筛选快照、将外部动作转发给上层，并对未授权的数据工具返回明确错误。`cargo run --locked --example kettu` 可单独检查示例程序的装载。
 
 ### 单独使用受控开关

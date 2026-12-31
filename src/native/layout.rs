@@ -23,6 +23,33 @@ fn justify(base: Div, how: &str) -> Div {
 }
 
 impl Frame<'_, '_> {
+    pub(super) fn inset_color(&self) -> Hsla {
+        if self.card_background == Some(self.p.surface) {
+            self.p.canvas
+        } else {
+            self.p.surface
+        }
+    }
+
+    // Cards and metrics share one outline. Inside it, separate groups with
+    // alternating theme surfaces so a group stays visible even on a soft card.
+    pub(super) fn panel(&self, key: &str, variant: &str, padding: &Value) -> (Div, Hsla) {
+        let p = self.p;
+        let (background, outline) = match (variant, self.card_background) {
+            ("soft", _) => (p.surface, false),
+            ("outline", _) | (_, None) => (p.canvas, true),
+            (_, Some(bg)) if key == "root" => return (col().p(spacing(padding, 0.)), bg),
+            _ => (self.inset_color(), false),
+        };
+        let inset = self.card_background.is_some();
+        let panel = col()
+            .rounded(px(if inset { 10. } else { 12. }))
+            .p(spacing(padding, if inset { 12. } else { 16. }))
+            .bg(background)
+            .when(outline, |el| el.border_1().border_color(p.border));
+        (panel, background)
+    }
+
     // Observe the actual answer width, including when the workbench's side
     // panels change without resizing the window.
     pub(super) fn measured(&self, key: &str) -> (f32, AnyElement) {
@@ -69,6 +96,16 @@ impl Frame<'_, '_> {
                     .into_any_element();
             }
             C::Spacer => return div().flex_1().min_w_0().into_any_element(),
+            C::Card => {
+                let (panel, background) = self.panel(key, n.string(1), n.value(3));
+                let parent = self.card_background.replace(background);
+                let children = self.content(n.arg(0), key);
+                self.card_background = parent;
+                return panel
+                    .gap(spacing(n.value(2), 12.))
+                    .children(children)
+                    .into_any_element();
+            }
             C::Popover | C::Flashcard => {
                 let expanded = self.ui.expanded.contains(key);
                 let flash = n.kind == C::Flashcard;
@@ -82,17 +119,20 @@ impl Frame<'_, '_> {
                 };
                 let base = if flash {
                     col()
-                        .p(px(18.))
+                        .p(px(16.))
                         .gap(px(12.))
                         .min_h(px(140.))
                         .items_center()
                         .justify_center()
                         .text_center()
-                        .border_1()
-                        .border_color(p.border)
-                        .rounded(px(14.))
+                        .when(self.card_background.is_none(), |v| {
+                            v.border_1().border_color(p.border)
+                        })
+                        .rounded(px(12.))
                         .bg(if expanded {
                             p.info.opacity(0.08)
+                        } else if self.card_background.is_some() {
+                            self.inset_color()
                         } else {
                             p.canvas
                         })
@@ -135,10 +175,6 @@ impl Frame<'_, '_> {
                         col()
                             .gap_2()
                             .p_3()
-                            .rounded_lg()
-                            .bg(p.canvas)
-                            .border_1()
-                            .border_color(p.border)
                             .children(self.content(n.arg(1), &format!("{key}.details")))
                             .into_any_element(),
                     )
@@ -165,21 +201,12 @@ impl Frame<'_, '_> {
         }
         let base = match n.kind {
             C::Col => align(col().gap(spacing(n.value(1), 16.)), n.string(2), false),
-            C::Form => col().gap(px(18.)),
+            C::Form => col().gap(px(16.)),
             C::Row => justify(
                 align(row().gap(spacing(n.value(1), 8.)), n.string(2), true),
                 n.string(3),
             )
             .when(n.bool(4), |el| el.flex_wrap()),
-            C::Card => {
-                let soft = n.string(1) == "soft";
-                col()
-                    .rounded(px(16.))
-                    .gap(spacing(n.value(2), 14.))
-                    .p(spacing(n.value(3), 18.))
-                    .bg(if soft { p.surface } else { p.canvas })
-                    .when(!soft, |el| el.border_1().border_color(p.border))
-            }
             C::Box => {
                 let horizontal = n.string(1) == "row";
                 let mut el = justify(

@@ -201,11 +201,12 @@ impl Frame<'_, '_> {
         let element = div()
             .w_full()
             .debug_selector(|| format!("{key}.search"))
-            .child(
+            .child(text_field(
                 Input::new(&search.state)
                     .aria_label(placeholder.to_owned())
                     .disabled(disabled),
-            );
+                self.p,
+            ));
         (element.into_any_element(), query)
     }
 
@@ -225,6 +226,8 @@ impl Frame<'_, '_> {
         }
         let data = Data::new(n, specs);
         let opts = n.value(2);
+        let inset = self.card_background.is_some();
+        let subtle = self.inset_color();
         self.active_tables.insert(key.to_owned());
         self.ui.tables.entry(key.to_owned()).or_default();
         let (width, probe) = self.measured(key);
@@ -262,10 +265,11 @@ impl Frame<'_, '_> {
                 .bg(if selected {
                     p.info.opacity(0.1)
                 } else {
-                    p.surface
+                    subtle
                 })
-                .rounded_full()
-                .px(px(11.))
+                .when(selected, |el| el.font_weight(FontWeight::SEMIBOLD))
+                .rounded(px(CONTROL_RADIUS))
+                .px(px(10.))
                 .py(px(5.));
                 chips = chips.child(
                     self.clickable(
@@ -294,19 +298,22 @@ impl Frame<'_, '_> {
         let sort = state
             .sort
             .or_else(|| Some((data.index(&default["key"])?, default["desc"] == true)));
+        let inset_x = px(12.);
         let grid = || {
             div()
                 .grid()
                 .grid_cols(specs.len() as u16)
                 .gap(px(12.))
-                .px(px(13.))
-                .py(px(10.))
+                .px(inset_x)
+                .py(px(9.))
         };
-        let mut header = grid().bg(p.surface);
+        let mut header = grid()
+            .rounded_t(px(if inset { CONTROL_RADIUS } else { 11. }))
+            .bg(subtle);
         for (j, col) in data.columns.iter().enumerate() {
             let mut heading = row()
                 .gap_1()
-                .when(col.numeric, |el| el.justify_end())
+                .when(col.numeric, |el| el.flex_row_reverse().text_right())
                 .child(label(col.title.to_owned(), 12., p.muted).font_weight(FontWeight::SEMIBOLD));
             if col.spec["sortable"] == false || opts["sortable"] == false {
                 header = header.child(heading);
@@ -363,52 +370,36 @@ impl Frame<'_, '_> {
                 n.string(3) == id
             }
         };
-        for &i in &order[range.clone()] {
+        let digits = tabular();
+        for (position, &i) in order[range.clone()].iter().enumerate() {
             let id = ids.as_ref().and_then(|ids| ids.get(i));
             let checked = id.is_some_and(|id| selected(id));
             let row_key = id.map_or_else(|| format!("{key}.r{i}"), |id| format!("{key}.row.{id}"));
             let mut line = grid()
                 .items_center()
-                .border_t_1()
-                .border_color(p.border)
+                .when(position > 0, |el| {
+                    el.border_t_1().border_color(p.border.opacity(0.65))
+                })
                 .when(checked, |v| v.bg(p.info.opacity(0.08)))
                 .when(n.binding.is_none(), |el| {
                     el.hover(|v| v.bg(p.info.opacity(0.055)))
                 });
             for (j, col) in data.columns.iter().enumerate() {
-                let mut cell = row()
-                    .gap_2()
-                    .when(col.numeric, |el| el.justify_end().text_right());
+                let mut cell = row().gap_2().when(col.numeric, |el| {
+                    el.justify_end().text_right().font_features(digits.clone())
+                });
                 if j == 0 && n.binding.is_some() {
-                    cell = cell.child(
-                        row()
-                            .size(px(16.))
-                            .flex_shrink_0()
-                            .justify_center()
-                            .rounded(px(if multi { 4. } else { 8. }))
-                            .border_1()
-                            .border_color(if checked { p.info } else { p.faint })
-                            .when(checked, |v| {
-                                v.bg(p.info).child(icon("check", 13., p.canvas))
-                            }),
-                    );
+                    cell = cell.child(choice_mark(p, checked, multi));
                 }
                 if let Some(arg) = data.mixed(i, j).filter(|arg| !matches!(arg, Arg::Data(_))) {
                     cell = cell.children(self.content(arg, &format!("{row_key}.c{j}")));
                 } else {
                     let value = data.value(i, j);
                     let text = col.text(value);
-                    let badge = &col.spec["badges"][display(value)];
-                    if col.spec["format"] == "status" || !badge.is_null() {
-                        let color = badge.as_str().and_then(|s| p.color(s)).unwrap_or(p.muted);
-                        cell = cell.child(
-                            label(text, 12., color)
-                                .font_weight(FontWeight::MEDIUM)
-                                .rounded_full()
-                                .px(px(8.))
-                                .py(px(2.))
-                                .bg(color.opacity(0.1)),
-                        );
+                    let tone = &col.spec["badges"][display(value)];
+                    if col.spec["format"] == "status" || !tone.is_null() {
+                        let color = tone.as_str().and_then(|s| p.color(s)).unwrap_or(p.muted);
+                        cell = cell.child(badge(text, color, ""));
                     } else {
                         cell = cell.child(
                             label(text, 13., p.ink)
@@ -434,9 +425,9 @@ impl Frame<'_, '_> {
         }
         let mut surface = col()
             .w_full()
-            .border_1()
-            .border_color(p.border)
-            .rounded(px(11.))
+            .when(!inset, |el| {
+                el.border_1().border_color(p.border).rounded(px(12.))
+            })
             .overflow_hidden()
             .child(
                 div()
@@ -456,8 +447,10 @@ impl Frame<'_, '_> {
         if len > page_size || n.binding.is_some() {
             let mut nav = row()
                 .border_t_1()
-                .border_color(p.border)
-                .p_2()
+                .border_color(p.border.opacity(0.65))
+                .px(inset_x)
+                .py(px(8.))
+                .font_features(digits)
                 .gap_2()
                 .flex_wrap();
             if n.binding.is_some() {
@@ -465,7 +458,7 @@ impl Frame<'_, '_> {
                 nav = nav.child(label(
                     format!("{} {count}", self.lang.pick("Selected", "已选")),
                     12.,
-                    p.info,
+                    if count > 0 { p.info } else { p.muted },
                 ));
             }
             nav = nav.child(div().flex_1()).child(label(
@@ -481,9 +474,9 @@ impl Frame<'_, '_> {
                         ("chevron-right", self.lang.pick("Next page", "下一页"))
                     };
                     let button = div()
-                        .p_1()
-                        .rounded_md()
-                        .bg(p.surface)
+                        .p(px(6.))
+                        .rounded(px(CONTROL_RADIUS))
+                        .bg(subtle)
                         .child(icon(name, 16., p.ink));
                     if idx != page && idx * page_size < len {
                         let id = key.to_owned();

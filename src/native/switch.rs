@@ -66,19 +66,18 @@ impl RenderOnce for Switch {
             .bg(if checked { p.info } else { p.faint })
             .when(checked, |v| v.justify_end())
             .child(div().rounded_full().size(px(14.)).bg(p.canvas));
-        let mut base = row()
-            .gap(px(9.))
-            .min_h(px(28.))
+        let text = col()
+            .gap(px(2.))
+            .child(label(self.label.clone(), 13., p.ink))
+            .when(!self.description.is_empty(), |v| {
+                v.child(label(self.description.clone(), 12., p.muted))
+            });
+        let button = row()
+            .gap_2()
+            .min_h(px(30.))
             .rounded_md()
             .child(track)
-            .child(label(self.label.clone(), 14., p.ink));
-        if !self.description.is_empty() {
-            base = col()
-                .gap_1()
-                .child(base)
-                .child(label(self.description.clone(), 12., p.muted));
-        }
-        let button = base
+            .child(text)
             .debug_selector(|| self.id.to_string())
             .id(self.id)
             .role(Role::Switch)

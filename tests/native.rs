@@ -176,6 +176,60 @@ $alerts=false"#,
 }
 
 #[test]
+fn answer_block_shares_its_frame_and_keeps_card_controls_live() {
+    let mut app = TestAppContext::single();
+    app.update(gpui_component::init);
+    let handle = app.open_window(size(px(360.), px(600.)), |window, cx| {
+        let block = AnswerBlock::from_fence(
+            "openui",
+            r#"root=Card([Button("Add",@Set($n,$n+1)),Card([Button("Inside")]),Progress("Done",$n,9)])
+$n=7"#,
+            None,
+            Language::English,
+            cx,
+        )
+        .unwrap();
+        block.update(cx, |b, cx| b.set_options(ViewOptions::default(), cx).unwrap());
+        Root::new(block, window, cx)
+    });
+    let mut cx = VisualTestContext::from_window(handle.into(), &app);
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let add = cx.debug_bounds("root.0").unwrap();
+    assert_eq!(add.left(), px(0.));
+    assert_eq!(cx.debug_bounds("root.1.0").unwrap().left(), px(12.));
+    let fill = cx.debug_bounds("root.2.fill").unwrap();
+    assert_eq!(fill.size, size(px(280.), px(5.)));
+    cx.simulate_click(add.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(cx.debug_bounds("root.2.fill").unwrap().size.width, px(320.));
+}
+
+#[test]
+fn card_insets_follow_the_parent_and_respect_explicit_styles() {
+    let mut scene = Scene::new(
+        r#"root=Col([Card([Button("Outer"),Card([Button("Nested")]),Card([Button("Outline")],"outline",null,2)]), Card([Button("Sibling")]), Card([Button("Soft")],"soft")])"#,
+        360.,
+    );
+    let outer = scene.bounds("root.0.0").left();
+    assert_eq!(outer, px(17.)); // 16px padding and one outline
+    assert_eq!(scene.bounds("root.0.1.0").left(), outer + px(12.));
+    assert_eq!(scene.bounds("root.0.2.0").left(), outer + px(9.));
+    assert_eq!(scene.bounds("root.1.0").left(), outer);
+    assert_eq!(scene.bounds("root.2.0").left(), px(16.));
+
+    let mut framed = Scene::configured(
+        r#"root=Card([Button("First"),Button("Second")],null,2,3)"#,
+        360.,
+        |ui| ui.with_host_frame(true),
+    );
+    let first = framed.bounds("root.0");
+    assert_eq!(first.left(), px(12.));
+    assert_eq!(framed.bounds("root.1").top() - first.bottom(), px(8.));
+}
+
+#[test]
 fn streaming_block_preserves_the_entity_and_finishes_strictly() {
     use gpui_intelligent_ui::{AnswerBlock, State};
     let app = TestAppContext::single();
@@ -292,6 +346,56 @@ $checked=false"#,
     assert!(
         matches!(&events[2],UiEvent::Effect(Effect::ToAssistant{message,..}) if message=="Send")
     );
+}
+
+#[test]
+fn form_controls_align_and_option_cards_keep_the_whole_hit_target() {
+    let mut scene = Scene::new(
+        r#"root=Card([Grid([Input($name),Select($topic,["A","B"]),DatePicker($date),Button("Apply")],4,140,3),RadioGroup($mode,[{value:"a",label:"First",description:"More details about this choice"},"Second"],"Mode","cards")])
+$name=""
+$topic="A"
+$date="2027-01-15"
+$mode="a""#,
+        720.,
+    );
+    scene.draw();
+    let input = scene.bounds("root.0.0");
+    assert_eq!(input.size.height, px(36.));
+    for key in ["root.0.1", "root.0.2", "root.0.3"] {
+        let control = scene.bounds(key);
+        assert_eq!(control.top(), input.top());
+        assert_eq!(control.bottom(), input.bottom());
+    }
+
+    scene.cx.simulate_resize(size(px(390.), px(850.)));
+    scene.draw();
+    scene.draw();
+    let first = scene.bounds("root.1.0");
+    let second = scene.bounds("root.1.1");
+    assert!(first.right() < second.left());
+    assert_eq!(first.top(), second.top());
+    assert_eq!(first.bottom(), second.bottom());
+    scene.click("root.1.1");
+    assert_eq!(scene.state("mode"), "Second");
+    let detail = point(first.left() + px(24.), first.bottom() - px(17.));
+    scene.cx.simulate_click(detail, Modifiers::default());
+    scene.draw();
+    assert_eq!(scene.state("mode"), "a");
+}
+
+#[test]
+fn nested_table_fills_the_card_and_preserves_selection() {
+    let mut scene = Scene::new(
+        r#"root=Card([Button("Refresh"),Table(["Name"],[["One"],["Two"]],{selectable:"multi",rowIds:["a","b"]},$ids)])
+$ids=[]"#,
+        390.,
+    );
+    let row = scene.bounds("root.1.row.a");
+    assert_eq!(row.left(), scene.bounds("root.0").left());
+    assert_eq!(row.right(), px(390.) - row.left());
+    scene.click("root.1.row.a");
+    assert_eq!(scene.state("ids"), json!(["a"]));
+    assert_eq!(row, scene.bounds("root.1.row.a"));
 }
 
 #[test]

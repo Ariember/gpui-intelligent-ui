@@ -30,7 +30,7 @@ Col(children: Node[], gap?: number, align?: "start" | "center" | "end" | "stretc
 Row(children: Node[], gap?: number, align?: "start" | "center" | "end" | "stretch", justify?: "start" | "center" | "end" | "between", wrap?: boolean) — Horizontal layout; items are vertically centered.
 Box(children?: Node[], direction?: "row" | "col", gap?: number, padding?: number, background?: Color, radius?: Radius, border?: boolean, width?: Length, height?: Length, flex?: number, align?: "start" | "center" | "end" | "stretch", justify?: "start" | "center" | "end" | "between", wrap?: boolean) — Flex container, a column by default. radius also clips the content.
 Grid(children: Node[], columns?: number, minChildWidth?: number, gap?: number) — Equal columns, 1 to 12 (default 2). With minChildWidth (px), columns drop on narrow screens.
-Card(children: Node[], variant?: "outline" | "soft", gap?: number, padding?: number) — Panel with a border; soft is a filled panel for summaries.
+Card(children: Node[], variant?: "outline" | "soft", gap?: number, padding?: number) — The default adapts to the surrounding panel. Use soft for a filled group or outline for an explicit border.
 Carousel(children: Node[], itemWidth?: number, gap?: number) — Horizontal row that scrolls and snaps, each child an item itemWidth px wide (default 240): photos, cards, options, days.
 Popover(trigger: string | Node[], content: string | Node[]) — Shows content in a small panel when the trigger is clicked: a definition, a source, details behind an Icon("info", "sm"). The trigger is text or an Icon, never a Button: it is a button already.
 Divider() — A thin horizontal rule between blocks.
@@ -40,7 +40,7 @@ Spacer() — Fills the free space in a Row.
 
 ### Text
 Metric(label: string, value: string | number, change?: string, trend?: (number | null)[], tone?: Color) — A prominent value, signed change and mini trend with up to 512 observations.
-Progress(label: string, used: number, limit: number, unit?: string, tone?: Color) — Show actual usage against a positive capacity.
+Progress(label: string, used: number, limit: number, unit?: string, tone?: Color) — Show actual usage against a positive capacity. The count is displayed automatically, so omit it from the label.
 Steps(items: {label: string, detail?: string, status?: string}[]) — Ordered milestones. Status is "done", "active", "pending", "warning" or "failed".
 Timeline(items: {label: string, time?: string, detail?: string, status?: string}[]) — Chronological entries with the same status vocabulary as Steps.
 Callout(title: string, content: string, tone?: Color) — Use info, success, warning or danger.
@@ -49,7 +49,7 @@ Title(text: string, size?: "sm" | "md" | "lg" | "xl" | "2xl" | "3xl", color?: Co
 Text(text: string | Node[], size?: "xs" | "sm" | "md" | "lg", color?: Color, weight?: "normal" | "medium" | "semibold", italic?: boolean, lineThrough?: boolean, tabularNums?: boolean, maxLines?: number) — Paragraph; supports **bold**, *italic*, `code` and [links](https://…). text may be a list mixing strings and inline components: [Icon("clock", "sm"), " 25 min · ", Badge("Easy")].
 Caption(text: string, color?: Color) — Small secondary text.
 Label(text: string) — Field or group label.
-Badge(text: string, color?: "neutral" | "info" | "success" | "warning" | "danger" | "purple" | "pink", icon?: string) — Pill tag; icon is an optional leading lucide name.
+Badge(text: string, color?: "neutral" | "info" | "success" | "warning" | "danger" | "purple" | "pink", icon?: string) — Compact status tag with an optional leading Lucide icon.
 Link(text: string, url: string) — Opens an http(s) URL in a new tab.
 List(items: (string | ListItem)[], marker?: "bullet" | "number" | "none", timeline?: boolean) — timeline joins the markers with a line.
 ListItem(title: string, description?: string, marker?: string, children?: Node[]) — marker replaces the bullet or number, e.g. a time or an emoji.
@@ -63,7 +63,7 @@ Tabs(value: $binding<string>, options: (string | {value: string, label: string})
 Switch(checked: $binding<boolean>, label: string, description?: string, rules?: Rules) — A boolean setting.
 CheckboxGroup(value: $binding<string[]>, options: (string | {value: string, label: string, description?: string})[], label?: string, variant?: null, rules?: Rules) — Default to []. Use required, minLength and maxLength for selection counts.
 Button(label: string, action?: ActionExpression, variant?: "solid" | "outline" | "soft" | "ghost", color?: "primary" | "danger" | "success", size?: "sm" | "md" | "lg", icon?: string, disabled?: boolean, block?: boolean) — icon is a lucide name. Without an action it sends its label to the assistant.
-IconButton(icon: string, action?: ActionExpression, label?: string, variant?: "outline" | "ghost" | "solid") — Round icon-only button; label is read aloud. Needs an action.
+IconButton(icon: string, action?: ActionExpression, label?: string, variant?: "outline" | "ghost" | "solid") — Icon-only button with a screen reader label. Needs an action.
 Pressable(children: Node[], action?: ActionExpression, selected?: boolean, padding?: number, background?: Color, radius?: Radius) — Makes any content clickable, such as a tile or a swatch. Needs an action.
 Input(value: $binding<string | number>, label?: string, type?: "text" | "number", placeholder?: string, rules?: Rules) — Text or number field; a number field stores numbers, and null when emptied.
 TextArea(value: $binding<string>, label?: string, placeholder?: string, rows?: number, rules?: Rules) — Multi-line text field; rows is 2 to 20 (default 3).

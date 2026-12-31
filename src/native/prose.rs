@@ -244,9 +244,7 @@ impl Frame<'_, '_> {
                     .text_color(color)
                     .font_weight(weight)
                     .when(n.bool(4), |e| e.italic())
-                    .when(n.bool(6), |e| {
-                        e.font_features(gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
-                    })
+                    .when(n.bool(6), |e| e.font_features(tabular()))
                     .when(n.bool(5), |e| e.line_through());
                 if let Some(max) = n.value(7).as_u64() {
                     el = el.line_clamp(max.clamp(1, 100) as usize);
@@ -268,17 +266,8 @@ impl Frame<'_, '_> {
             }
             C::Badge => {
                 let color = p.color(n.string(1)).unwrap_or(p.muted);
-                let mut pill = row()
-                    .gap(px(4.))
-                    .rounded_full()
-                    .bg(color.opacity(0.11))
-                    .px(px(9.))
-                    .py(px(3.));
-                if !n.string(2).is_empty() {
-                    pill = pill.child(icon(n.string(2), 13., color));
-                }
                 row()
-                    .child(pill.child(label(text, 12., color).font_weight(FontWeight::MEDIUM)))
+                    .child(badge(text, color, n.string(2)))
                     .into_any_element()
             }
             C::Link => {
@@ -322,9 +311,9 @@ impl Frame<'_, '_> {
                 );
                 col()
                     .gap_2()
-                    .bg(p.surface)
-                    .rounded(px(12.))
-                    .p(px(13.))
+                    .bg(self.inset_color())
+                    .rounded(px(10.))
+                    .p(px(12.))
                     .child(
                         row()
                             .justify_between()

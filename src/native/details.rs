@@ -1,12 +1,12 @@
 //! Small composable readouts. All geometry is in logical GPUI units.
 use super::{paint::Paint, *};
-use gpui::{canvas, relative};
+use gpui::{HighlightStyle, StyledText, canvas, relative};
 
 impl Frame<'_, '_> {
     pub(super) fn details(&mut self, n: &Node, key: &str) -> AnyElement {
         match n.kind {
-            C::Metric => self.metric(n),
-            C::Progress => self.progress(n),
+            C::Metric => self.metric(n, key),
+            C::Progress => self.progress(n, key),
             C::Steps | C::Timeline => self.timeline(n),
             C::KeyValue => self.key_value(n),
             C::Callout => {
@@ -27,7 +27,7 @@ impl Frame<'_, '_> {
                 row()
                     .items_start()
                     .gap(px(10.))
-                    .p(px(13.))
+                    .p(px(12.))
                     .rounded(px(10.))
                     .bg(tone.opacity(0.09))
                     .child(div().pt(px(2.)).child(icon(symbol, 16., tone)))
@@ -39,7 +39,7 @@ impl Frame<'_, '_> {
         }
     }
 
-    fn metric(&self, n: &Node) -> AnyElement {
+    fn metric(&self, n: &Node, key: &str) -> AnyElement {
         let p = self.p;
         let change = n.text(2);
         let tone = p.color(n.string(4)).unwrap_or_else(|| {
@@ -56,13 +56,9 @@ impl Frame<'_, '_> {
         } else {
             n.text(1)
         };
-        let mut base = col()
+        let (panel, _) = self.panel(key, "", &Value::Null);
+        let mut base = panel
             .gap(px(6.))
-            .p(px(14.))
-            .rounded(px(12.))
-            .bg(p.canvas)
-            .border_1()
-            .border_color(p.border)
             .child(label(n.text(0), 12., p.muted).font_weight(FontWeight::MEDIUM))
             .child(
                 row()
@@ -71,18 +67,9 @@ impl Frame<'_, '_> {
                     .child(
                         label(value, 24., p.ink)
                             .font_weight(FontWeight::SEMIBOLD)
-                            .font_features(gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)]))),
+                            .font_features(tabular()),
                     )
-                    .when(!change.is_empty(), |el| {
-                        el.child(
-                            label(change, 12., tone)
-                                .font_weight(FontWeight::MEDIUM)
-                                .px(px(7.))
-                                .py(px(2.))
-                                .rounded_full()
-                                .bg(tone.opacity(0.1)),
-                        )
-                    }),
+                    .when(!change.is_empty(), |el| el.child(badge(change, tone, ""))),
             );
         if let Some(data) = n.value(3).as_array() {
             let values: Vec<_> = data.iter().map(Value::as_f64).collect();
@@ -137,7 +124,7 @@ impl Frame<'_, '_> {
         base.into_any_element()
     }
 
-    fn progress(&self, n: &Node) -> AnyElement {
+    fn progress(&self, n: &Node, key: &str) -> AnyElement {
         let p = self.p;
         let (Some(used), Some(max)) =
             (n.value(1).as_f64(), n.value(2).as_f64().filter(|v| *v > 0.))
@@ -152,31 +139,56 @@ impl Frame<'_, '_> {
             )
             .into_any_element();
         };
-        let tone = p
-            .color(n.string(4))
-            .unwrap_or(if used > max { p.danger } else { p.info });
-        let measure = format!("{} / {} {}", n.text(1), n.text(2), n.string(3));
+        let tone = p.color(n.string(4)).or((used > max).then_some(p.danger));
+        let amount = n.text(1);
+        let capacity = n.text(2);
+        let unit = n.string(3);
+        let mut caption = n.text(0);
+        let measure = if unit.is_empty() {
+            let name = progress_label(&caption, &amount, &capacity);
+            caption.truncate(name.len());
+            format!("{amount} / {capacity}")
+        } else {
+            format!("{amount} / {capacity} {unit}")
+        };
+        let measure = StyledText::new(measure).with_highlights([(
+            0..amount.len(),
+            HighlightStyle {
+                color: Some(tone.unwrap_or(p.ink)),
+                font_weight: Some(FontWeight::SEMIBOLD),
+                ..Default::default()
+            },
+        )]);
         col()
-            .gap(px(8.))
+            .gap(px(6.))
             .child(
                 row()
-                    .justify_between()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(label(n.text(0), 13., p.ink).font_weight(FontWeight::MEDIUM))
-                    .child(label(measure, 13., tone).font_weight(FontWeight::SEMIBOLD)),
+                    .gap(px(16.))
+                    .items_end()
+                    .child(label(caption, 13., p.ink).flex_1())
+                    .child(
+                        div()
+                            .max_w(relative(0.5))
+                            .text_right()
+                            .text_size(font(13.))
+                            .line_height(font(19.))
+                            .text_color(tone.unwrap_or(p.muted))
+                            .font_features(tabular())
+                            .child(measure),
+                    ),
             )
             .child(
                 div()
                     .w_full()
-                    .h(px(7.))
+                    .h(px(5.))
                     .rounded_full()
                     .bg(p.ink.opacity(0.09))
                     .child(
                         div()
+                            .debug_selector(|| format!("{key}.fill"))
                             .h_full()
                             .rounded_full()
-                            .bg(tone)
+                            .bg(tone.unwrap_or(p.info))
                             .w(relative((used / max).clamp(0., 1.) as f32)),
                     ),
             )
@@ -201,7 +213,7 @@ impl Frame<'_, '_> {
             };
             let mut mark = row()
                 .justify_center()
-                .size(px(23.))
+                .size(px(22.))
                 .rounded_full()
                 .bg(tone.opacity(0.12));
             mark = if !symbol.is_empty() {
@@ -224,20 +236,20 @@ impl Frame<'_, '_> {
                 .flex_wrap()
                 .gap_2()
                 .justify_between()
-                .min_h(px(23.))
+                .min_h(px(22.))
                 .child(label(display(&item["label"]), 14., p.ink).font_weight(FontWeight::SEMIBOLD))
                 .when_some(item["time"].as_str(), |v, time| {
-                    v.child(label(time.to_owned(), 12., p.muted))
+                    v.child(label(time.to_owned(), 12., p.muted).font_features(tabular()))
                 });
             let body = col()
                 .flex_1()
                 .gap_1()
                 .child(header)
-                .when(!last, |v| v.pb(px(17.)))
+                .when(!last, |v| v.pb(px(16.)))
                 .when_some(item["detail"].as_str(), |v, text| {
                     v.child(label(text.to_owned(), 13., p.muted))
                 });
-            base = base.child(row().items_stretch().gap_3().child(line).child(body));
+            base = base.child(row().items_stretch().gap(px(10.)).child(line).child(body));
         }
         base.into_any_element()
     }
@@ -266,10 +278,15 @@ impl Frame<'_, '_> {
                     .py(px(8.))
                     .flex_wrap()
                     .justify_between()
-                    .when(i > 0, |v| v.border_t_1().border_color(p.border))
+                    .when(i > 0, |v| {
+                        v.border_t_1().border_color(p.border.opacity(0.7))
+                    })
                     .child(label(display(&item["label"]), 13., p.muted))
                     .child(
                         label(text, 13., color)
+                            .font_features(tabular())
+                            .text_right()
+                            .ml_auto()
                             .font_weight(FontWeight::MEDIUM)
                             .when(item["mono"] == true, |v| v.font_family("Consolas")),
                     ),
@@ -277,6 +294,20 @@ impl Frame<'_, '_> {
         }
         base.into_any_element()
     }
+}
+
+// Only fold an exact duplicate of the adjacent readout. Keep the original
+// label in the document for summaries, source display and later updates.
+fn progress_label<'a>(caption: &'a str, amount: &str, capacity: &str) -> &'a str {
+    if let Some((name, fraction)) = caption.rsplit_once(" · ")
+        && !name.trim().is_empty()
+        && let Some((used, max)) = fraction.split_once('/')
+        && used.trim() == amount
+        && max.trim() == capacity
+    {
+        return name;
+    }
+    caption
 }
 
 fn draw_spark(pen: &mut Paint<'_>, segment: &[(f32, f32)], color: Hsla) {
@@ -291,4 +322,25 @@ fn draw_spark(pen: &mut Paint<'_>, segment: &[(f32, f32)], color: Hsla) {
     area.extend([(segment.last().unwrap().0, pen.height()), (x, pen.height())]);
     pen.poly(&area, color.opacity(0.08), 0., true);
     pen.poly(segment, color, 1.9, false);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::progress_label;
+
+    #[test]
+    fn progress_folds_only_a_matching_trailing_count() {
+        assert_eq!(progress_label("完成 · 7/9", "7", "9"), "完成");
+        assert_eq!(progress_label("A · B · 7 / 9", "7", "9"), "A · B");
+        for label in [
+            "7/9",
+            "日期 7/9",
+            "阶段 · 7/9 天",
+            "A · 7/10",
+            "B · 6/9",
+            " · 7/9",
+        ] {
+            assert_eq!(progress_label(label, "7", "9"), label);
+        }
+    }
 }

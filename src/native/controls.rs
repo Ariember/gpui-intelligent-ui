@@ -6,6 +6,15 @@ pub(super) use timer::Countdown;
 
 use super::*;
 
+fn field_trigger(p: Palette, open: bool) -> Div {
+    text_field(row(), p)
+        .gap_2()
+        .border_1()
+        .px(px(10.))
+        .py(px(6.))
+        .when(open, |v| v.border_color(p.info))
+}
+
 impl Frame<'_, '_> {
     pub(super) fn control(&mut self, n: &Node, key: &str) -> AnyElement {
         if n.kind.binding_index().is_some() && n.binding.is_none() {
@@ -70,18 +79,28 @@ impl Frame<'_, '_> {
             || (n.kind != C::Button && !matches!(n.arg(1), Arg::Action(_)));
         let base = if n.kind == C::Pressable {
             let selected = n.bool(2);
-            let bg = p.background(n.string(4)).unwrap_or(p.canvas.opacity(0.));
+            let bg = p.background(n.string(4)).unwrap_or_else(|| {
+                if selected {
+                    p.info.opacity(0.08)
+                } else if self.card_background.is_some() {
+                    self.inset_color()
+                } else {
+                    p.canvas.opacity(0.)
+                }
+            });
             col()
                 .gap(px(6.))
                 .p(spacing(n.value(3), 10.))
-                .rounded(radius(n.value(5), 12.))
-                .bg(if selected && n.string(4).is_empty() {
-                    p.ink.opacity(0.055)
-                } else {
-                    bg
-                })
+                .rounded(radius(n.value(5), 10.))
+                .bg(bg)
                 .border_1()
-                .border_color(if selected { p.ink } else { p.border })
+                .border_color(if selected {
+                    p.info
+                } else if self.card_background.is_some() && Some(bg) != self.card_background {
+                    p.border.opacity(0.)
+                } else {
+                    p.border
+                })
                 .children(self.content(n.arg(0), &format!("{key}.contents")))
         } else {
             let variant = if icon_only { n.string(3) } else { n.string(2) };
@@ -93,7 +112,7 @@ impl Frame<'_, '_> {
             let (h, font) = match n.string(4) {
                 "sm" => (30., 12.),
                 "lg" => (44., 15.),
-                _ => (36., 13.),
+                _ => (CONTROL_HEIGHT, 13.),
             };
             let (bg, fg, border) = match variant {
                 "ghost" => (p.canvas.opacity(0.), color, p.canvas.opacity(0.)),
@@ -103,10 +122,10 @@ impl Frame<'_, '_> {
                 _ => (color, p.canvas, color),
             };
             let mut btn = row()
-                .gap(px(7.))
+                .gap(px(6.))
                 .justify_center()
                 .min_h(px(h))
-                .rounded(px(h / 2.))
+                .rounded(px(CONTROL_RADIUS))
                 .border_1()
                 .border_color(border)
                 .bg(bg)
@@ -168,21 +187,13 @@ impl Frame<'_, '_> {
         let p = self.p;
         let checked = n.bool(0);
         let strike = checked && n.bool(2);
-        let mark = row()
-            .size(px(18.))
-            .justify_center()
-            .flex_shrink_0()
-            .border_1()
-            .rounded(px(5.))
-            .border_color(if checked { p.ink } else { p.faint })
-            .when(checked, |v| v.bg(p.ink).child(icon("check", 14., p.canvas)));
         let base = row()
-            .gap(px(9.))
-            .min_h(px(28.))
+            .gap_2()
+            .min_h(px(30.))
             .rounded_md()
-            .child(mark)
+            .child(choice_mark(p, checked, true))
             .child(
-                label(n.text(1), 14., if strike { p.muted } else { p.ink })
+                label(n.text(1), 13., if strike { p.muted } else { p.ink })
                     .when(strike, |v| v.line_through()),
             );
         let binding = binding.to_owned();
@@ -209,7 +220,7 @@ impl Frame<'_, '_> {
         let cards = !segmented && !dropdown && n.string(3) == "cards";
         let pills = !segmented && !dropdown && n.string(3) == "pills";
         let expanded = self.ui.expanded.contains(key);
-        let mut outer = col().gap(px(7.));
+        let mut outer = col().gap(px(6.));
         if !segmented && !n.string(2).is_empty() {
             outer = outer.child(label(n.text(2), 13., p.ink).font_weight(FontWeight::MEDIUM));
         }
@@ -227,7 +238,7 @@ impl Frame<'_, '_> {
                 .p(px(3.))
                 .gap(px(2.))
         } else if pills || cards {
-            row().flex_wrap().gap_2()
+            row().flex_wrap().items_stretch().gap_2()
         } else {
             col().gap(px(3.))
         };
@@ -262,9 +273,9 @@ impl Frame<'_, '_> {
             let mut chip = row()
                 .gap_2()
                 .py(px(6.))
-                .px(px(10.))
-                .min_h(px(29.))
-                .rounded(px(if pills { 18. } else { 8. }));
+                .when(segmented || dropdown || pills, |el| el.px(px(10.)))
+                .min_h(px(30.))
+                .rounded(px(if pills { 18. } else { CONTROL_RADIUS }));
             if tabs {
                 chip = chip.rounded_none().border_b_2().border_color(if active {
                     p.info
@@ -278,65 +289,64 @@ impl Frame<'_, '_> {
                 chip = chip
                     .justify_center()
                     .when(active, |el| el.bg(p.canvas).shadow_sm());
-            } else if multi {
-                chip = chip.child(
-                    row()
-                        .justify_center()
-                        .size(px(17.))
-                        .rounded(px(5.))
-                        .border_1()
-                        .flex_shrink_0()
-                        .border_color(if active { p.info } else { p.faint })
-                        .when(active, |el| {
-                            el.bg(p.info).child(icon("check", 13., p.canvas))
-                        }),
-                );
             } else if cards || pills {
                 chip = chip
                     .border_1()
-                    .border_color(if active { p.ink } else { p.border })
-                    .when(cards, |el| el.flex_grow_1().flex_basis(px(150.)).p(px(12.)))
-                    .when(active, |el| el.bg(p.ink.opacity(0.055)));
-            } else if dropdown {
-                chip = chip.when(active, |el| el.bg(p.surface));
-            } else {
-                chip = chip.child(
-                    row()
-                        .justify_center()
-                        .size(px(16.))
-                        .rounded_full()
-                        .border_1()
-                        .flex_shrink_0()
-                        .border_color(if active { p.ink } else { p.faint })
-                        .when(active, |el| {
-                            el.child(div().rounded_full().size(px(9.)).bg(p.ink))
-                        }),
-                );
-            }
-            let mut texts = col().gap_1().child(
-                label(
-                    title.to_owned(),
-                    13.,
-                    if active && tabs {
-                        p.info
-                    } else if !active && segmented {
-                        p.muted
+                    .border_color(if active && !multi {
+                        p.info.opacity(0.5)
                     } else {
-                        p.ink
-                    },
-                )
-                .font_weight(if active {
-                    FontWeight::SEMIBOLD
+                        p.border.opacity(0.)
+                    })
+                    .bg(if active {
+                        p.info.opacity(0.08)
+                    } else {
+                        self.inset_color()
+                    })
+                    .when(cards, |el| {
+                        el.items_start()
+                            .flex_grow_1()
+                            .flex_basis(px(150.))
+                            .p(px(12.))
+                            .rounded(px(10.))
+                    })
+                    .when(multi && pills, |el| el.child(choice_mark(p, active, true)));
+            } else if dropdown {
+                chip = chip.when(active, |el| el.bg(p.info.opacity(0.08)));
+            } else {
+                chip = chip.child(choice_mark(p, active, multi));
+            }
+            let mut heading = label(
+                title.to_owned(),
+                13.,
+                if active && (tabs || dropdown || pills) {
+                    p.info
+                } else if !active && segmented {
+                    p.muted
                 } else {
-                    FontWeight::NORMAL
-                }),
-            );
+                    p.ink
+                },
+            )
+            .font_weight(if active {
+                FontWeight::SEMIBOLD
+            } else if cards {
+                FontWeight::MEDIUM
+            } else {
+                FontWeight::NORMAL
+            });
+            if cards {
+                heading = row()
+                    .gap_2()
+                    .justify_between()
+                    .child(heading)
+                    .child(choice_mark(p, active, multi));
+            }
+            let mut texts = col().gap_1().when(cards, |v| v.w_full()).child(heading);
             if !description.is_empty() {
                 texts = texts.child(label(description.to_owned(), 12., p.muted));
             }
             chip = chip.child(texts);
             if dropdown && active {
-                chip = chip.child(div().flex_1()).child(icon("check", 16., p.ink));
+                chip = chip.child(div().flex_1()).child(icon("check", 16., p.info));
             }
             let (id, value, binding) = (key.to_owned(), value.to_owned(), binding.to_owned());
             choices = choices.child(
@@ -365,16 +375,18 @@ impl Frame<'_, '_> {
             });
             outer = outer.child(
                 self.clickable(
-                    row()
-                        .gap_2()
-                        .border_1()
-                        .border_color(p.border)
-                        .rounded(px(9.))
-                        .py(px(8.))
-                        .px(px(11.))
+                    field_trigger(p, expanded)
                         .justify_between()
                         .child(label(title.clone(), 13., p.ink))
-                        .child(icon("chevron-down", 15., p.muted)),
+                        .child(icon(
+                            if expanded {
+                                "chevron-up"
+                            } else {
+                                "chevron-down"
+                            },
+                            16.,
+                            p.muted,
+                        )),
                     key,
                     &title,
                     move |this, _, cx| this.toggle(&id, cx),
@@ -406,12 +418,7 @@ impl Frame<'_, '_> {
             if !expanded {
                 return self.popup(key, outer, None, None);
             }
-            choices = choices
-                .p_1()
-                .border_1()
-                .border_color(p.border)
-                .rounded_lg()
-                .bg(p.canvas);
+            choices = choices.p_1();
             if options.is_empty() {
                 choices = choices
                     .child(label(self.lang.pick("No choices", "暂无选项"), 13., p.muted).p_2());

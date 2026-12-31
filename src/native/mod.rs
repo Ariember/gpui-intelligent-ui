@@ -72,6 +72,7 @@ pub struct IntelligentUi {
     runtime: Runtime,
     document: Document,
     options: ViewOptions,
+    host_frame: bool,
     capabilities: crate::Capabilities,
     submission: SubmissionState,
     last_size: Option<gpui::Size<gpui::Pixels>>,
@@ -113,6 +114,7 @@ impl IntelligentUi {
             runtime: prepared.runtime,
             document: prepared.document,
             options: ViewOptions::default(),
+            host_frame: false,
             capabilities: crate::Capabilities::default(),
             submission: SubmissionState::Idle,
             last_size: None,
@@ -147,6 +149,13 @@ impl IntelligentUi {
     }
     pub fn with_motion(mut self, enabled: bool) -> Self {
         self.options.reduce_motion = !enabled;
+        self
+    }
+
+    /// Share an enclosing panel's border and padding with the root card.
+    /// Enabled by default for AnswerBlock, disabled for standalone views.
+    pub fn with_host_frame(mut self, framed: bool) -> Self {
+        self.host_frame = framed;
         self
     }
 
@@ -327,6 +336,7 @@ struct Frame<'a, 'b> {
     cx: &'a mut Context<'b, IntelligentUi>,
     p: Palette,
     lang: Language,
+    card_background: Option<Hsla>,
     form: Option<Arc<Node>>,
     disabled: bool,
     active_fields: HashSet<String>,
@@ -355,6 +365,53 @@ fn label(text: impl Into<SharedString>, size: f32, color: Hsla) -> Div {
         .child(text.into())
 }
 
+fn tabular() -> gpui::FontFeatures {
+    static DIGITS: std::sync::LazyLock<gpui::FontFeatures> =
+        std::sync::LazyLock::new(|| gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)])));
+    DIGITS.clone()
+}
+
+fn badge(text: String, color: Hsla, glyph: &str) -> Div {
+    row()
+        .gap(px(4.))
+        .rounded(px(6.))
+        .bg(color.opacity(0.10))
+        .px(px(7.))
+        .py(px(2.))
+        .when(!glyph.is_empty(), |v| v.child(icon(glyph, 13., color)))
+        .child(label(text, 12., color).font_weight(FontWeight::MEDIUM))
+}
+
+fn choice_mark(p: Palette, checked: bool, multi: bool) -> Div {
+    row()
+        .size(px(17.))
+        .flex_shrink_0()
+        .justify_center()
+        .rounded(px(if multi { 5. } else { 9. }))
+        .border_1()
+        .border_color(if checked { p.info } else { p.faint })
+        .when(checked, |v| {
+            if multi {
+                v.bg(p.info).child(icon("check", 13., p.canvas))
+            } else {
+                v.child(div().rounded_full().size(px(9.)).bg(p.info))
+            }
+        })
+}
+
+const CONTROL_HEIGHT: f32 = 36.;
+const CONTROL_RADIUS: f32 = 8.;
+
+fn text_field<T: Styled>(field: T, p: Palette) -> T {
+    field
+        .min_h(px(CONTROL_HEIGHT))
+        .rounded(px(CONTROL_RADIUS))
+        .border_color(p.border)
+        .bg(p.ink.opacity(0.025))
+        .text_color(p.ink)
+        .text_size(font(13.))
+}
+
 fn active_palette(cx: &App) -> Palette {
     if cx.theme().is_dark() {
         Palette::dark()
@@ -367,9 +424,13 @@ fn interactive(button: Stateful<Div>, accent: Hsla) -> Stateful<Div> {
     button
         .tab_index(0)
         .cursor_pointer()
-        .hover(|s| s.opacity(0.82))
-        .active(|s| s.opacity(0.65))
-        .focus_visible(|s| s.border_color(accent).bg(accent.opacity(0.16)))
+        .hover(|s| s.opacity(0.88))
+        .active(|s| s.opacity(0.72))
+        .focus_visible(|s| {
+            s.shadow(vec![
+                gpui::BoxShadow::new(px(0.), px(0.), accent.opacity(0.8)).spread_radius(px(2.)),
+            ])
+        })
 }
 
 impl Render for IntelligentUi {
@@ -445,6 +506,7 @@ impl Render for IntelligentUi {
         }
         let root = self.document.root.clone();
         let mut frame = Frame {
+            card_background: self.host_frame.then_some(p.canvas),
             ui: self,
             window,
             cx,

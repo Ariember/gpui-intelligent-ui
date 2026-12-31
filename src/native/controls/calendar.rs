@@ -32,15 +32,9 @@ impl Frame<'_, '_> {
         let id = key.to_owned();
         outer = outer.child(
             self.clickable(
-                row()
-                    .gap_2()
-                    .rounded(px(9.))
-                    .border_1()
-                    .border_color(p.border)
-                    .py(px(8.))
-                    .px(px(10.))
+                field_trigger(p, open)
                     .child(icon("calendar", 16., p.muted))
-                    .child(label(title.clone(), 13., p.ink)),
+                    .child(label(title.clone(), 13., p.ink).font_features(tabular())),
                 key,
                 &title,
                 move |this, _, cx| {
@@ -112,11 +106,12 @@ impl Frame<'_, '_> {
             };
             let active = Some(day) == selected;
             let btn = label(d.to_string(), 12., if active { p.canvas } else { p.ink })
-                .h(px(27.))
-                .line_height(px(27.))
+                .font_features(tabular())
+                .min_h(px(30.))
+                .line_height(px(30.))
                 .rounded_md()
                 .text_center()
-                .bg(if active { p.ink } else { p.surface });
+                .bg(if active { p.info } else { p.canvas });
             if min.is_some_and(|x| day < x) || max.is_some_and(|x| day > x) {
                 days = days.child(btn.opacity(0.35));
                 continue;
@@ -135,10 +130,6 @@ impl Frame<'_, '_> {
         let panel = col()
             .p_2()
             .gap_2()
-            .border_1()
-            .border_color(p.border)
-            .bg(p.canvas)
-            .rounded_lg()
             .child(nav)
             .child(days)
             .into_any_element();

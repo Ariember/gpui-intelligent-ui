@@ -93,7 +93,8 @@ impl Frame<'_, '_> {
         };
         let base = row()
             .gap_2()
-            .rounded_full()
+            .rounded(px(CONTROL_RADIUS))
+            .min_h(px(CONTROL_HEIGHT))
             .bg(p.ink)
             .px_3()
             .py_2()
@@ -111,8 +112,9 @@ impl Frame<'_, '_> {
         let id = binding.to_owned();
         let reset = self.clickable(
             row()
-                .p_2()
-                .rounded_full()
+                .size(px(CONTROL_HEIGHT))
+                .justify_center()
+                .rounded(px(CONTROL_RADIUS))
                 .border_1()
                 .border_color(p.border)
                 .child(icon("rotate-ccw", 17., p.ink)),
@@ -134,7 +136,11 @@ impl Frame<'_, '_> {
                     .gap_1()
                     .flex_1()
                     .child(label(n.text(1), 13., p.muted))
-                    .child(label(time, 28., p.ink).font_weight(FontWeight::SEMIBOLD)),
+                    .child(
+                        label(time, 28., p.ink)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_features(tabular()),
+                    ),
             )
             .child(start)
             .child(reset)
